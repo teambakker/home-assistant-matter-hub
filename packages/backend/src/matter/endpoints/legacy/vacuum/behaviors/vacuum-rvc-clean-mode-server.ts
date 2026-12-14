@@ -759,6 +759,30 @@ function intensitySelectAction(
 // Config factory
 // ---------------------------------------------------------------------------
 
+// The suction level whose picked option is the one the select shows now. It
+// uses the same tag match as setting a level, so a pick reads back as itself.
+function levelModeId(
+  state: string | undefined,
+  options: string[] | undefined,
+  fanSpeedList: string[],
+  customFanSpeedTags?: Record<string, number>,
+): number | undefined {
+  if (!state || !options) return undefined;
+  const s = state.toLowerCase();
+  for (const level of intensityLevels(fanSpeedList, [], customFanSpeedTags)) {
+    if (level.fanIndex === undefined) continue;
+    const option = matchTaggedOption(
+      fanSpeedList[level.fanIndex],
+      options,
+      level.tag,
+      FAN_TAG_PATTERNS,
+    );
+    if (option?.toLowerCase() === s)
+      return FAN_SPEED_MODE_BASE + level.fanIndex;
+  }
+  return undefined;
+}
+
 export function createCleanModeConfig(
   fanSpeedList?: string[],
   mopIntensityList?: string[],
@@ -778,10 +802,13 @@ export function createCleanModeConfig(
     const speed = sel
       ? sel.state
       : ((attributes.fan_speed as string | undefined) ?? undefined);
-    // Positional fallback: entity option names may differ from
-    // fan_speed_list (e.g. "quiet" vs "Silent"). Match by index.
+    // "off" is no level; by position it would read as the lowest one.
+    if (sel && speed?.toLowerCase() === "off") return undefined;
+    // Entity option names may differ from fan_speed_list (e.g. "quiet" vs
+    // "Silent"). Try the option a level would send, then fall back by index.
     const mode =
       fanSpeedToModeId(speed, fanSpeedList) ??
+      levelModeId(speed, sel?.options, fanSpeedList, customFanSpeedTags) ??
       positionalModeId(speed, sel?.options, fanSpeedList, FAN_SPEED_MODE_BASE);
     return mode !== undefined && isFanSpeedMode(mode)
       ? mode - FAN_SPEED_MODE_BASE
@@ -825,6 +852,12 @@ export function createCleanModeConfig(
       patterns: Array<{ pattern: RegExp; tag: number }>,
     ): boolean => {
       const { options, unavailable } = readSelectEntity(entityId, agent);
+      // Dreame hides the water select outside its cleaning type: skip it, the
+      // level then reads back as plain Vacuum & Mop until a second pick.
+      if (unavailable) {
+        logger.warn(`${entityId} is unavailable, level sets no value there`);
+        return true;
+      }
       // By position when no name fits, but never turn a level into "off".
       const byPosition = options?.[index];
       const option =
@@ -832,7 +865,7 @@ export function createCleanModeConfig(
         (byPosition?.toLowerCase() === "off" ? undefined : byPosition);
       if (!option) {
         logger.warn(`No option for "${name}" in ${entityId}`);
-        return !!unavailable || !options?.length;
+        return !options?.length;
       }
       actions.push({
         action: "select.select_option",
