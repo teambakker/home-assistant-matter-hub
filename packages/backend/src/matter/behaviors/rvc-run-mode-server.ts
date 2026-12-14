@@ -933,6 +933,12 @@ class RvcRunModeServerBase extends Base {
               ? ServiceArea.OperationalStatus.Completed
               : ServiceArea.OperationalStatus.Skipped,
         }));
+      } else if (s.outsideClean) {
+        // No room list, so nothing to Skip: the room it was in is done
+        if (typeof serviceArea.state.currentArea === "number") {
+          s.completedAreas.add(serviceArea.state.currentArea);
+        }
+        writeVisitedProgress(serviceArea, s, null);
       }
       serviceArea.state.currentArea = null;
     } catch {
