@@ -34,6 +34,7 @@ function fixture(
   level: string,
   cleanState = "vac_and_mop",
   suctionEntity?: string,
+  withWater = true,
 ) {
   const sent: unknown[] = [];
   const entity: HomeAssistantEntityState<{ fan_speed: string }> = {
@@ -55,7 +56,7 @@ function fixture(
       state: {
         mapping: {
           cleaningModeEntity: "select.clean_mode",
-          mopIntensityEntity: "select.water",
+          mopIntensityEntity: withWater ? "select.water" : undefined,
           suctionLevelEntity: suctionEntity,
         },
       },
@@ -197,6 +198,139 @@ describe("Vacuum & Mop levels", () => {
       attributes: { options: fan },
     };
     expect(config().getCurrentMode(entity, agent)).toBe(6);
+  });
+
+  describe("suction select read back", () => {
+    const quietList = ["quiet", "standard", "strong"];
+    const reorderedOptions = ["off", "quiet", "balanced", "turbo", "max"];
+    const cfg = () => createCleanModeConfig(quietList, water, options);
+
+    it.each([
+      ["quiet", "mild", 5],
+      ["balanced", "standard", 6],
+      ["turbo", "intense", 7],
+    ])("reads suction option %s by level when the list names differ", (speed, level, mode) => {
+      const { agent, entity, states } = fixture(
+        "off",
+        level,
+        "vac_and_mop",
+        "select.suction",
+      );
+      states["select.suction"] = {
+        state: speed,
+        attributes: { options: reorderedOptions },
+      };
+      expect(cfg().getCurrentMode(entity, agent)).toBe(mode);
+    });
+
+    it("does not read a suction select at off as Quiet", () => {
+      const { agent, entity, states } = fixture(
+        "off",
+        "mild",
+        "vac_and_mop",
+        "select.suction",
+      );
+      states["select.suction"] = {
+        state: "off",
+        attributes: { options: ["off", "quiet", "balanced", "max"] },
+      };
+      const list = ["quiet", "balanced", "max"];
+      expect(
+        createCleanModeConfig(list, water, options).getCurrentMode(
+          entity,
+          agent,
+        ),
+      ).toBe(1);
+    });
+  });
+
+  describe("water select unavailable", () => {
+    it("sends the clean type and suction, skips water, refuses nothing", () => {
+      const { agent, sent, states } = fixture("off", "off", "vacuum");
+      states["select.water"] = {
+        state: "unavailable",
+        attributes: { options: waterOptions },
+      };
+      const last = config().setCleanMode(6, agent);
+      expect([...sent, last]).toEqual([
+        {
+          action: "select.select_option",
+          data: { option: "vac_and_mop" },
+          target: "select.clean_mode",
+        },
+        {
+          action: "vacuum.set_fan_speed",
+          data: { fan_speed: "balanced" },
+          target: "vacuum.robot",
+        },
+      ]);
+    });
+  });
+
+  describe("no water select", () => {
+    it("sets suction only and reads the level from suction", () => {
+      const { agent, sent, entity } = fixture(
+        "balanced",
+        "off",
+        "vacuum",
+        undefined,
+        false,
+      );
+      const cfg = createCleanModeConfig(fan, undefined, options);
+      const last = cfg.setCleanMode(6, agent);
+      expect([...sent, last]).toEqual([
+        {
+          action: "select.select_option",
+          data: { option: "vac_and_mop" },
+          target: "select.clean_mode",
+        },
+        {
+          action: "vacuum.set_fan_speed",
+          data: { fan_speed: "balanced" },
+          target: "vacuum.robot",
+        },
+      ]);
+      const read = fixture("balanced", "off", "vac_and_mop", undefined, false);
+      expect(cfg.getCurrentMode(read.entity, read.agent)).toBe(6);
+      expect(entity.attributes.fan_speed).toBe("balanced");
+    });
+
+    it("works the same for a combined only robot", () => {
+      const only = ["vacuum", "vac_and_mop"];
+      const cfg = createCleanModeConfig(fan, undefined, only);
+      const { agent, sent } = fixture("off", "off", "vacuum", undefined, false);
+      const last = cfg.setCleanMode(6, agent);
+      expect(
+        [...sent, last].map((a) => (a as { target: string }).target),
+      ).toEqual(["select.clean_mode", "vacuum.robot"]);
+    });
+  });
+
+  describe("fan list missing a level", () => {
+    const sparse = ["balanced", "turbo"];
+    const cfg = () => createCleanModeConfig(sparse, water, options);
+
+    it("a level with no fan speed name sets water only", () => {
+      const { agent, sent } = fixture("off", "off", "vacuum");
+      const last = cfg().setCleanMode(5, agent);
+      expect([...sent, last]).toEqual([
+        {
+          action: "select.select_option",
+          data: { option: "vac_and_mop" },
+          target: "select.clean_mode",
+        },
+        {
+          action: "select.select_option",
+          data: { option: "mild" },
+          target: "select.water",
+        },
+      ]);
+    });
+
+    it("reports that level from water alone", () => {
+      const { agent, entity } = fixture("turbo", "mild");
+      expect(cfg().getCurrentMode(entity, agent)).toBe(5);
+    });
   });
 
   describe("combined only robot", () => {
