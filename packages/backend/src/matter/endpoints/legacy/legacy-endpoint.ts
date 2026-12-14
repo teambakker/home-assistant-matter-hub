@@ -34,8 +34,8 @@ import {
   withResolvedRooms,
 } from "./vacuum/behaviors/vacuum-service-area-server.js";
 import { resolveVacuumCompanionMapping } from "./vacuum/utils/resolve-vacuum-companion-mapping.js";
+import { resolveVacuumDockMapping } from "./vacuum/utils/resolve-vacuum-dock-mapping.js";
 import { resolveVacuumFaultMapping } from "./vacuum/utils/resolve-vacuum-fault-mapping.js";
-
 import { resolveVacuumJobMapping } from "./vacuum/utils/resolve-vacuum-job-mapping.js";
 
 const logger = Logger.get("LegacyEndpoint");
@@ -417,6 +417,11 @@ export class LegacyEndpoint extends EntityEndpoint {
 
     if (entityId.startsWith("vacuum.")) {
       effectiveMapping = resolveVacuumJobMapping(
+        registry,
+        entityId,
+        effectiveMapping,
+      );
+      effectiveMapping = resolveVacuumDockMapping(
         registry,
         entityId,
         effectiveMapping,
