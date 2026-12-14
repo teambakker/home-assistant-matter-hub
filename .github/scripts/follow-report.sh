@@ -10,9 +10,10 @@ set -euo pipefail
 TITLE="Follow upstream failed"
 UPSTREAM="https://github.com/RiDDiX/home-assistant-matter-hub.git"
 
-# The repo is public: match only the issue this workflow opened itself.
-number="$(gh issue list --state open --author app/github-actions --limit 100 \
-  --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")"
+# The repo is public: match only the issue this workflow opened itself. The
+# author is filtered here because gh's --author search returned nothing for it.
+number="$(gh issue list --state open --limit 100 --json number,title,author \
+  --jq "map(select(.title == \"$TITLE\" and .author.login == \"app/github-actions\"))[0].number // empty")"
 
 if [ "$TEST_RESULT" = success ] &&
   { [ "$PUSH_RESULT" = success ] ||
