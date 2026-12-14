@@ -304,7 +304,7 @@ Only enable it if your vacuum accepts a fan speed change mid-clean. The option o
 
 ## Mop Intensity (Apple Home Intensity Options)
 
-When your vacuum supports mop-only cleaning, HAMH adds water-intensity modes under the Mop cleaning type. A combined-only device instead gets `Vacuum & Mop Low`, `Vacuum & Mop Medium` and `Vacuum & Mop High`, tagged for both vacuuming and mopping.
+When your vacuum supports mop-only cleaning, HAMH adds water-intensity modes under the Mop cleaning type. Under Vacuum & Mop it adds `Vacuum & Mop Quiet`, `Vacuum & Mop Auto` and `Vacuum & Mop Max`, tagged for both vacuuming and mopping; each one sets the suction and the water level together. A combined-only device instead gets `Vacuum & Mop Low`, `Vacuum & Mop Medium` and `Vacuum & Mop High`, which set the water level and the suction of the same level.
 
 ### Auto-Detection
 
@@ -332,7 +332,7 @@ With HAMH's default mop tags, Apple Home uses the same **Quiet / Automatic / Max
 
 ### Matter Spec Limitation: Vacuum & Mop Mode
 
-The Matter spec only allows a single `currentMode` value. When in "Vacuum & Mop" mode, HAMH cannot express both fan speed AND mop intensity simultaneously. For combined-only devices, HAMH reports the water-intensity variant (modes 50-52) while running in combined mode. Devices that also support mop-only keep the base combined mode without an intensity tag. If the cleaning select was unavailable at registration, commands still resolve against its actual live options: a requested Mop option falls back to the combined option when mop-only is unsupported.
+The Matter spec only allows a single `currentMode` value, so suction and water cannot be picked separately under Vacuum & Mop. Instead the Quiet, Automatic and Max levels under Vacuum & Mop set suction and water together (modes 5 to 7). On a vacuum that also supports Mop only, these levels are separate modes beside the Mop levels of the same names. A level shows as current only when both settings match it; otherwise HAMH reports plain Vacuum & Mop. For combined-only devices HAMH reports the water-intensity variant (modes 50 to 52) while running in combined mode, and the water setting alone decides which one. If the cleaning select was unavailable at registration, commands still resolve against its actual live options: a requested Mop option falls back to the combined option when mop-only is unsupported.
 
 ---
 

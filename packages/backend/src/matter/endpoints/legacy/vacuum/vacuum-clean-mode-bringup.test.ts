@@ -318,6 +318,38 @@ describe("vacuum clean mode bring-up", () => {
     expect(current).toBe(plain);
   });
 
+  it("sends clean type, suction and water for a Vacuum & Mop level", async () => {
+    states[CLEAN] = {
+      state: "vacuum",
+      attributes: { options: ["vacuum", "vac_and_mop", "mop"] },
+    };
+    states[MOP] = {
+      state: "off",
+      attributes: { options: ["off", "mild", "standard", "intense"] },
+    };
+    const endpoint = await mount(
+      vacuumType(
+        ["vacuum", "vac_and_mop", "mop"],
+        { fan_speed_list: ["quiet", "balanced", "max_plus"] },
+        { cleaningModeEntity: CLEAN, mopIntensityEntity: MOP },
+      ),
+    );
+    expect(cleanMode(endpoint).supported).toEqual(
+      expect.arrayContaining([5, 6, 7]),
+    );
+
+    const reply = await endpoint.act((agent) =>
+      // biome-ignore lint/suspicious/noExplicitAny: drive the controller command
+      (agent as any).rvcCleanMode.changeToMode({ newMode: 6 }),
+    );
+    expect(reply.status).toBe(ModeBase.ModeChangeStatus.Success);
+    expect(calls.map((c) => [c.action, c.data])).toEqual([
+      ["select.select_option", { option: "vac_and_mop" }],
+      ["vacuum.set_fan_speed", { fan_speed: "balanced" }],
+      ["select.select_option", { option: "standard" }],
+    ]);
+  });
+
   it("does not hold a mode change that sent nothing", async () => {
     const endpoint = await mount(vacuumType([], {}, {}));
     expect(cleanMode(endpoint).current).toBe(12);

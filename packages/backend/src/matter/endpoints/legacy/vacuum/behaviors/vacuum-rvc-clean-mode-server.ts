@@ -32,6 +32,9 @@ const MODE_VACUUM_AND_MOP = 1;
 const MODE_MOP = 2;
 const MODE_VACUUM_THEN_MOP = 3;
 
+/** Vacuum & Mop levels (suction and water together), ids 5 to 7 */
+const VACUUM_MOP_MODE_BASE = 5;
+
 /** Base mode value for dynamically generated fan speed modes */
 const FAN_SPEED_MODE_BASE = 10;
 
@@ -143,6 +146,23 @@ export function buildSupportedModes(
     );
   }
 
+  modes.push(
+    ...combinedLevels(
+      cleanTypes,
+      fanSpeedList,
+      mopIntensityList,
+      customFanSpeedTags,
+    ).map((level) => ({
+      label: `Vacuum & Mop ${level.label}`,
+      mode: level.mode,
+      modeTags: [
+        { value: RvcCleanMode.ModeTag.Vacuum },
+        { value: RvcCleanMode.ModeTag.Mop },
+        { value: level.tag },
+      ],
+    })),
+  );
+
   // VacuumThenMop only when the entity actually supports it
   if (cleanTypes.has(CleanType.MoppingAfterSweeping)) {
     modes.push({
@@ -162,6 +182,74 @@ export function buildSupportedModes(
     [],
   );
   return modes.map((mode, i) => ({ ...mode, label: labels[i] }));
+}
+
+interface IntensityLevel {
+  tag: number;
+  fanIndex?: number;
+  mopIndex?: number;
+}
+
+// Quiet, Automatic and Max, each with the suction and water entry it stands for.
+function intensityLevels(
+  fanSpeedList: string[] = [],
+  mopIntensityList: string[] = [],
+  customFanSpeedTags?: Record<string, number>,
+): IntensityLevel[] {
+  const fanModes = buildFanSpeedModes(
+    fanSpeedList.slice(0, MAX_FAN_SPEED_MODES),
+    customFanSpeedTags,
+  );
+  return [
+    RvcCleanMode.ModeTag.Quiet,
+    RvcCleanMode.ModeTag.Auto,
+    RvcCleanMode.ModeTag.Max,
+  ].flatMap((tag) => {
+    const fan = fanModes.findIndex((m) =>
+      m.modeTags.some((t) => t.value === tag),
+    );
+    const mop = mopIntensityList.findIndex(
+      (n) => getMopIntensityTag(n) === tag,
+    );
+    if (fan < 0 && mop < 0) return [];
+    return [
+      {
+        tag,
+        fanIndex: fan < 0 ? undefined : fan,
+        mopIndex: mop < 0 ? undefined : mop,
+      },
+    ];
+  });
+}
+
+const LEVEL_LABELS: Record<number, string> = {
+  [RvcCleanMode.ModeTag.Quiet]: "Quiet",
+  [RvcCleanMode.ModeTag.Auto]: "Auto",
+  [RvcCleanMode.ModeTag.Max]: "Max",
+};
+
+// Vacuum & Mop levels in their own id range. A combined-only robot with water
+// levels already has them at MOP_INTENSITY_MODE_BASE, so it gets none here.
+function combinedLevels(
+  types: Set<CleanType>,
+  fanSpeedList?: string[],
+  mopIntensityList?: string[],
+  customFanSpeedTags?: Record<string, number>,
+) {
+  if (!types.has(CleanType.SweepingAndMopping)) return [];
+  const waterAlreadyCombined =
+    mopIntensityCleanType(types) === CleanType.SweepingAndMopping &&
+    !!mopIntensityList?.length;
+  if (waterAlreadyCombined) return [];
+  return intensityLevels(
+    fanSpeedList,
+    mopIntensityList,
+    customFanSpeedTags,
+  ).map((level, i) => ({
+    ...level,
+    mode: VACUUM_MOP_MODE_BASE + i,
+    label: LEVEL_LABELS[level.tag],
+  }));
 }
 
 // Cleaning mode tokens. Classify any vendor phrasing by the words it
@@ -314,7 +402,8 @@ const MOP_TAG_PATTERNS: Array<{ pattern: RegExp; tag: number }> = [
     tag: RvcCleanMode.ModeTag.Auto,
   },
   {
-    pattern: /^(high|intense|strong|max|very_wet|wet|heavy|hoch|stark)$/i,
+    pattern:
+      /^(high|intense|strong|max|very_wet|wet|heavy|hoch|stark|extreme)$/i,
     tag: RvcCleanMode.ModeTag.Max,
   },
   {
@@ -368,6 +457,12 @@ function mopIntensityToModeId(
     (f) => s.includes(f.toLowerCase()) || f.toLowerCase().includes(s),
   );
   if (containsIndex >= 0) return MOP_INTENSITY_MODE_BASE + containsIndex;
+  // Same level under another name (mild, standard, intense)
+  const tag = getMopIntensityTag(s);
+  const tagIndex = mopIntensityList.findIndex(
+    (f) => tag !== undefined && getMopIntensityTag(f) === tag,
+  );
+  if (tagIndex >= 0) return MOP_INTENSITY_MODE_BASE + tagIndex;
   return undefined;
 }
 
@@ -672,6 +767,128 @@ export function createCleanModeConfig(
 ) {
   const hasCleanTypes = !!cleaningModeOptions && cleaningModeOptions.length > 0;
   const registered = resolveCleanTypes(cleaningModeOptions);
+  const currentFanIndex = (
+    attributes: VacuumDeviceAttributes,
+    agent: Agent,
+  ): number | undefined => {
+    if (!fanSpeedList?.length) return undefined;
+    const entity = agent.get(HomeAssistantEntityBehavior).state.mapping
+      ?.suctionLevelEntity;
+    const sel = entity ? readSelectEntity(entity, agent) : undefined;
+    const speed = sel
+      ? sel.state
+      : ((attributes.fan_speed as string | undefined) ?? undefined);
+    // Positional fallback: entity option names may differ from
+    // fan_speed_list (e.g. "quiet" vs "Silent"). Match by index.
+    const mode =
+      fanSpeedToModeId(speed, fanSpeedList) ??
+      positionalModeId(speed, sel?.options, fanSpeedList, FAN_SPEED_MODE_BASE);
+    return mode !== undefined && isFanSpeedMode(mode)
+      ? mode - FAN_SPEED_MODE_BASE
+      : undefined;
+  };
+
+  const currentMopIndex = (
+    entityId: string,
+    agent: Agent,
+  ): number | undefined => {
+    if (!mopIntensityList?.length) return undefined;
+    const { state, options } = readSelectEntity(entityId, agent);
+    // "off" is no level; by position it would read as the lowest one.
+    if (state?.toLowerCase() === "off") return undefined;
+    const mode =
+      mopIntensityToModeId(state, mopIntensityList) ??
+      positionalModeId(
+        state,
+        options,
+        mopIntensityList,
+        MOP_INTENSITY_MODE_BASE,
+      );
+    return mode === undefined ? undefined : mode - MOP_INTENSITY_MODE_BASE;
+  };
+
+  // One Vacuum & Mop level: cleaning type first, then suction, then water.
+  // Everything is resolved before anything is sent, so no half change.
+  const setCombinedLevel = (level: IntensityLevel, agent: Agent) => {
+    const homeAssistant = agent.get(HomeAssistantEntityBehavior);
+    const mapping = homeAssistant.state.mapping;
+    const actions: {
+      action: string;
+      data: Record<string, string>;
+      target: string;
+    }[] = [];
+    const selectOption = (
+      entityId: string,
+      name: string,
+      index: number,
+      tag: number | undefined,
+      patterns: Array<{ pattern: RegExp; tag: number }>,
+    ): boolean => {
+      const { options, unavailable } = readSelectEntity(entityId, agent);
+      // By position when no name fits, but never turn a level into "off".
+      const byPosition = options?.[index];
+      const option =
+        matchTaggedOption(name, options, tag, patterns) ??
+        (byPosition?.toLowerCase() === "off" ? undefined : byPosition);
+      if (!option) {
+        logger.warn(`No option for "${name}" in ${entityId}`);
+        return !!unavailable || !options?.length;
+      }
+      actions.push({
+        action: "select.select_option",
+        data: { option },
+        target: entityId,
+      });
+      return true;
+    };
+
+    const fanName =
+      level.fanIndex === undefined ? undefined : fanSpeedList?.[level.fanIndex];
+    if (fanName !== undefined) {
+      if (mapping?.suctionLevelEntity) {
+        const ok = selectOption(
+          mapping.suctionLevelEntity,
+          fanName,
+          level.fanIndex as number,
+          level.tag,
+          FAN_TAG_PATTERNS,
+        );
+        if (!ok) return false;
+      } else {
+        actions.push({
+          action: "vacuum.set_fan_speed",
+          data: { fan_speed: fanName },
+          target: homeAssistant.entityId,
+        });
+      }
+    }
+    const mopName =
+      level.mopIndex === undefined
+        ? undefined
+        : mopIntensityList?.[level.mopIndex];
+    if (mopName !== undefined && mapping?.mopIntensityEntity) {
+      const ok = selectOption(
+        mapping.mopIntensityEntity,
+        mopName,
+        level.mopIndex as number,
+        level.tag,
+        MOP_TAG_PATTERNS,
+      );
+      if (!ok) return false;
+    }
+
+    const cleanAction = buildCleaningModeAction(
+      CleanType.SweepingAndMopping,
+      agent,
+    );
+    // Without the clean type the level would be a half change.
+    if (!cleanAction) return false;
+    const all = [cleanAction, ...actions];
+    const last = all.pop();
+    for (const action of all) homeAssistant.callAction(action);
+    return last;
+  };
+
   return {
     getCurrentMode: (
       entity: { attributes: unknown },
@@ -711,32 +928,29 @@ export function createCleanModeConfig(
         fanSpeedList &&
         fanSpeedList.length > 0
       ) {
-        let speedState: string | undefined;
-        let entityOptions: string[] | undefined;
-        if (mapping?.suctionLevelEntity) {
-          const sel = readSelectEntity(mapping.suctionLevelEntity, agent);
-          speedState = sel.state;
-          entityOptions = sel.options;
-        } else {
-          speedState =
-            (attributes.fan_speed as string | undefined) ?? undefined;
+        const fanIndex = currentFanIndex(attributes, agent);
+        if (fanIndex !== undefined) {
+          return FAN_SPEED_MODE_BASE + fanIndex;
         }
-        // Positional fallback: entity option names may differ from
-        // fan_speed_list (e.g. "quiet" vs "Silent"). Match by index.
-        const speedMode =
-          fanSpeedToModeId(speedState, fanSpeedList) ??
-          positionalModeId(
-            speedState,
-            entityOptions,
-            fanSpeedList,
-            FAN_SPEED_MODE_BASE,
-          );
-        if (speedMode !== undefined && isFanSpeedMode(speedMode)) {
-          logger.debug(
-            `Current mode: Vacuum + fan_speed="${speedState}" -> mode ${speedMode}`,
-          );
-          return speedMode;
-        }
+      }
+
+      // Vacuum & Mop: a level is current only when suction and water agree
+      if (cleanType === CleanType.SweepingAndMopping) {
+        const level = combinedLevels(
+          registered,
+          fanSpeedList,
+          mopIntensityList,
+          customFanSpeedTags,
+        ).find(
+          (l) =>
+            (l.fanIndex === undefined ||
+              currentFanIndex(attributes, agent) === l.fanIndex) &&
+            (l.mopIndex === undefined ||
+              !mapping?.mopIntensityEntity ||
+              currentMopIndex(mapping.mopIntensityEntity, agent) ===
+                l.mopIndex),
+        );
+        if (level) return level.mode;
       }
 
       // Mop intensity: when mopping, check mop intensity entity
@@ -746,26 +960,8 @@ export function createCleanModeConfig(
         mopIntensityList.length > 0 &&
         mapping?.mopIntensityEntity
       ) {
-        const { state, options } = readSelectEntity(
-          mapping.mopIntensityEntity,
-          agent,
-        );
-        // Positional fallback: entity option names may differ from
-        // mopIntensityList (e.g. "moist" vs "medium"). Match by index.
-        const mopMode =
-          mopIntensityToModeId(state, mopIntensityList) ??
-          positionalModeId(
-            state,
-            options,
-            mopIntensityList,
-            MOP_INTENSITY_MODE_BASE,
-          );
-        if (mopMode !== undefined) {
-          logger.debug(
-            `Current mode: Mop + intensity="${state}" -> mode ${mopMode}`,
-          );
-          return mopMode;
-        }
+        const mopIndex = currentMopIndex(mapping.mopIntensityEntity, agent);
+        if (mopIndex !== undefined) return MOP_INTENSITY_MODE_BASE + mopIndex;
       }
 
       return cleanTypeToModeId(cleanType);
@@ -793,6 +989,16 @@ export function createCleanModeConfig(
           `customTags=${JSON.stringify(customFanSpeedTags ?? {})}`,
       );
 
+      if (mode >= VACUUM_MOP_MODE_BASE && mode < FAN_SPEED_MODE_BASE) {
+        const level = combinedLevels(
+          registered,
+          fanSpeedList,
+          mopIntensityList,
+          customFanSpeedTags,
+        ).find((l) => l.mode === mode);
+        return level ? setCombinedLevel(level, agent) : false;
+      }
+
       // Mop-intensity modes: switch to mopping first, then set intensity
       if (
         mopIntensityList &&
@@ -811,6 +1017,20 @@ export function createCleanModeConfig(
             `Mop intensity mode ${mode} requested but no mopIntensityEntity configured`,
           );
           return false;
+        }
+        if (
+          mopIntensityCleanType(registered) === CleanType.SweepingAndMopping
+        ) {
+          const tag = getMopIntensityTag(mopName);
+          const level = intensityLevels(
+            fanSpeedList,
+            mopIntensityList,
+            customFanSpeedTags,
+          ).find((l) => l.tag === tag);
+          return setCombinedLevel(
+            { tag: tag as number, fanIndex: level?.fanIndex, mopIndex },
+            agent,
+          );
         }
         return intensitySelectAction(
           agent,

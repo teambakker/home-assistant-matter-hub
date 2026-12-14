@@ -1,0 +1,105 @@
+
+ RUN  v4.1.12 /Users/nick/onering-scratch/mhubbuild1/repo/packages/backend
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.927 INFO VacuumDevice Creating vacuum endpoint for vacuum.murre, mapping: {"entityId":"vacuum.murre","mopIntensityEntity":"select.murre_mop"}
+2026-12-13 19:00:59.927 INFO VacuumRvcRunModeServer Creating VacuumRvcRunModeServer with 0 rooms, 2 total modes
+2026-12-13 19:00:59.927 DEBUG VacuumRvcRunModeServer No rooms found. Attributes: rooms=undefined, segments=undefined, room_list=undefined
+2026-12-13 19:00:59.927 INFO VacuumDevice vacuum.murre: customAreas=0, roomEntities=[], parsedRooms=0, cleanAreaRooms=0
+2026-12-13 19:00:59.927 INFO VacuumDevice vacuum.murre: Adding ServiceArea (default single-area)
+2026-12-13 19:00:59.927 INFO ServiceAreaServer Creating ServiceAreaServer with 1 areas
+2026-12-13 19:00:59.927 INFO VacuumDevice vacuum.murre: Adding RvcCleanMode (multi-mode, cleaningModeOptions=["vacuum"], fanSpeedList=["quiet","standard","strong","turbo"], mopIntensityList=["low","medium","high"])
+2026-12-13 19:00:59.927 INFO VacuumRvcCleanModeServer Creating VacuumRvcCleanModeServer with 5 modes (fanSpeedList=["quiet","standard","strong","turbo"], mopIntensityList=["low","medium","high"], cleaningModeOptions=["vacuum"], customTags={})
+2026-12-13 19:00:59.927 INFO VacuumRvcCleanModeServer Modes: 0:Vacuum[16385], 10:Quiet[16385,2], 11:Standard[16385,0], 12:Strong[16385], 13:Turbo[16385,7]
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.927 DEBUG NodejsChannel Socket created and bound remoteAddress: undefined:5353 localAddress: 0.0.0.0:5353
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.928 DEBUG NodejsChannel Socket created and bound remoteAddress: undefined:5353 localAddress: :::5353
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.929 DEBUG NodeJsDirectoryLock Acquired storage lock for clean-mode-node pid 59118
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.929 INFO ServerNodeStore Opened clean-mode-node storage location: /var/folders/3y/0lnrmnc5345dndh71__ldrv40000gn/T/hamh-clean-mode-q9vr4q/clean-mode-node driver: file
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.934 DEBUG Crypto Using Node.js crypto implementation for clean-mode-node
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.939 INFO BaseEventStore Initialized new volatile event store
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.957 INFO Endpoint clean-mode-node ready endpoint#: 0 type: RootNode (0x16, rev 5) behaviors: 💤parts ✓index ✓accessControl ✓basicInformation ✓generalCommissioning ✓generalDiagnostics ✓administratorCommissioning ✓operationalCredentials ✓groupKeyManagement ✓commissioning ✓network 💤productDescription 💤subscriptions 💤sessions ✓events ✓groupcast ✓descriptor
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.959 INFO Endpoint clean-mode-node.aggregator ready endpoint#: 1 type: Aggregator (0x0e, rev 2) behaviors: 💤parts ✓index ✓descriptor
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.962 DEBUG VacuumRvcRunModeServer Vacuum state: "docked", isCleaning: false, currentMode: Idle
+2026-12-13 19:00:59.962 DEBUG VacuumRvcOperationalStateServer Vacuum operationalState: "docked" -> Docked
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.963 DEBUG PowerSourceServer [vacuum.murre] PowerSource initialized with endpointList=[2]
+2026-12-13 19:00:59.963 DEBUG PowerSourceServer [vacuum.murre] battery=n/a chargeState=0
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.963 DEBUG BasicInformationServer [vacuum.murre] basicInfo vendor=t product=t label=t serial=vacuum.murre node=Murre uniqueId=a28799eab4f51a827c7e795774eae896
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.978 INFO Endpoint clean-mode-node.aggregator.vacuum_murre ready endpoint#: 2 type: RoboticVacuumCleaner (0x74, rev 4) behaviors: ✓identify ✓rvcRunMode ✓rvcOperationalState ✓bridgedDeviceBasicInformation ✓homeAssistantEntity ✓powerSource ✓serviceArea ✓rvcCleanMode ✓descriptor
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.978 DEBUG VacuumRvcRunModeServer Vacuum state: "docked", isCleaning: false, currentMode: Idle
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.979 DEBUG VacuumRvcOperationalStateServer Vacuum operationalState: "docked" -> Docked
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.979 DEBUG PowerSourceServer [vacuum.murre] battery=n/a chargeState=0
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.979 DEBUG BasicInformationServer [vacuum.murre] basicInfo vendor=t product=t label=t serial=vacuum.murre node=Murre uniqueId=a28799eab4f51a827c7e795774eae896
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.979 DEBUG VacuumRvcRunModeServer Vacuum state: "docked", isCleaning: false, currentMode: Idle
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.979 DEBUG VacuumRvcOperationalStateServer Vacuum operationalState: "docked" -> Docked
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.980 DEBUG PowerSourceServer [vacuum.murre] battery=n/a chargeState=0
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.980 DEBUG BasicInformationServer [vacuum.murre] basicInfo vendor=t product=t label=t serial=vacuum.murre node=Murre uniqueId=a28799eab4f51a827c7e795774eae896
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.980 DEBUG VacuumRvcRunModeServer Vacuum state: "docked", isCleaning: false, currentMode: Idle
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.980 DEBUG VacuumRvcOperationalStateServer Vacuum operationalState: "docked" -> Docked
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.980 DEBUG PowerSourceServer [vacuum.murre] battery=n/a chargeState=0
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.980 DEBUG BasicInformationServer [vacuum.murre] basicInfo vendor=t product=t label=t serial=vacuum.murre node=Murre uniqueId=a28799eab4f51a827c7e795774eae896
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.988 DEBUG NodeJsDirectoryLock Released storage lock for clean-mode-node
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.988 INFO ServerNodeStore Closed clean-mode-node storage location: /var/folders/3y/0lnrmnc5345dndh71__ldrv40000gn/T/hamh-clean-mode-q9vr4q/clean-mode-node driver: file locks: 0
+
+stdout | src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts > vacuum clean mode bring-up > warns once per unlisted value and again after a listed one
+2026-12-13 19:00:59.988 NOTICE Runtime Shutting down
+
+ ❯ src/matter/endpoints/legacy/vacuum/vacuum-clean-mode-bringup.test.ts (21 tests | 1 failed) 1611ms
+     × warns once per unlisted value and again after a listed one 63ms
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 45 passed (46)
+   Start at  19:00:58
+   Duration  3.05s (transform 501ms, setup 0ms, import 2.31s, tests 1.62s, environment 0ms)
+
