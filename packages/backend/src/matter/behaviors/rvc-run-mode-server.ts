@@ -117,6 +117,10 @@ export interface CleaningSession {
    *  The robot may clean in its own order, so rooms only advance from a
    *  sensor. */
   wholeHome?: boolean;
+  /** A clean started in HA or the vendor app, with no controller job. Only
+   *  then does progress list the rooms the vacuum reached (MHUB-26). A late
+   *  cleaning update after a controller stop is not one. */
+  outsideClean?: boolean;
 }
 
 const cleaningSessions = new WeakMap<object, CleaningSession>();
@@ -130,6 +134,7 @@ function resetSession(s: CleaningSession, activeAreas: number[] = []) {
   s.pendingDispatches = [];
   s.cleanedAreaBaseline = null;
   s.wholeHome = false;
+  s.outsideClean = undefined;
 }
 
 const idleOperationalStates = new Set<number>([
@@ -161,6 +166,33 @@ export function getSession(endpoint: object): CleaningSession {
     cleaningSessions.set(endpoint, session);
   }
   return session;
+}
+
+/**
+ * Progress for a clean with no selected rooms (started in HA or the vendor
+ * app): rooms already visited are Completed, the room the vacuum reports now
+ * is Operating. Rooms not reached yet are not listed, the run's scope is
+ * unknown. Leaves progress alone while nothing was reported (MHUB-26).
+ */
+function writeVisitedProgress(
+  serviceArea: InstanceType<typeof ServiceAreaBehavior>,
+  s: CleaningSession,
+  currentAreaId: number | null,
+) {
+  if (!s.outsideClean) return;
+  const visited = [...s.completedAreas].filter((id) => id !== currentAreaId);
+  if (visited.length === 0 && currentAreaId === null) return;
+  const progress: ServiceArea.Progress[] = visited.map((id) => ({
+    areaId: id,
+    status: ServiceArea.OperationalStatus.Completed,
+  }));
+  if (currentAreaId !== null) {
+    progress.push({
+      areaId: currentAreaId,
+      status: ServiceArea.OperationalStatus.Operating,
+    });
+  }
+  progressState(serviceArea).progress = progress;
 }
 
 /** progress sits behind a ServiceArea feature, the base state type lacks it. */
@@ -435,6 +467,7 @@ class RvcRunModeServerBase extends Base {
             this.trySetCurrentArea(firstPending);
           }
         } else if (s.activeAreas.length === 0 && !wasHaCleaning) {
+          s.outsideClean = true;
           this.parkSelectedAreas();
         }
       }
@@ -826,7 +859,12 @@ class RvcRunModeServerBase extends Base {
     areaId: number | null,
   ) {
     const s = getSession(this.endpoint);
-    if (s.activeAreas.length === 0) return;
+    if (s.activeAreas.length === 0) {
+      // A clean started outside Matter has no room list to wait on: show the
+      // rooms the vacuum reached and the one it is in now (MHUB-26).
+      writeVisitedProgress(serviceArea, s, areaId);
+      return;
+    }
 
     const state = progressState(serviceArea);
 
@@ -862,7 +900,10 @@ class RvcRunModeServerBase extends Base {
     serviceArea: InstanceType<typeof ServiceAreaBehavior>,
   ) {
     const s = getSession(this.endpoint);
-    if (s.activeAreas.length === 0) return;
+    if (s.activeAreas.length === 0) {
+      writeVisitedProgress(serviceArea, s, null);
+      return;
+    }
 
     progressState(serviceArea).progress = s.activeAreas.map((id) => ({
       areaId: id,
@@ -892,6 +933,12 @@ class RvcRunModeServerBase extends Base {
               ? ServiceArea.OperationalStatus.Completed
               : ServiceArea.OperationalStatus.Skipped,
         }));
+      } else if (s.outsideClean) {
+        // No room list, so nothing to Skip: the room it was in is done
+        if (typeof serviceArea.state.currentArea === "number") {
+          s.completedAreas.add(serviceArea.state.currentArea);
+        }
+        writeVisitedProgress(serviceArea, s, null);
       }
       serviceArea.state.currentArea = null;
     } catch {

@@ -141,8 +141,8 @@ const noSensorMapping: EntityMappingConfig = {
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function mount(m: EntityMappingConfig) {
-  const type = createLegacyEndpointType(vacuum("docked"), m);
+async function mount(m: EntityMappingConfig, haStartState = "docked") {
+  const type = createLegacyEndpointType(vacuum(haStartState), m);
   if (!type) throw new Error("no endpoint type");
   server = await ServerNode.create({
     // biome-ignore lint/suspicious/noExplicitAny: env valid at runtime
@@ -372,7 +372,10 @@ describe("#562 all-rooms start from a controller", () => {
     room = "Living Room";
     await haState(endpoint, "cleaning");
     expect(serviceArea(endpoint).selectedAreas).toEqual([]);
-    expect(serviceArea(endpoint).progress).toEqual([]);
+    // no room list to wait on: only the room it is in now (MHUB-26)
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: LIVING, status: Operating },
+    ]);
     expect(serviceArea(endpoint).currentArea).toBe(LIVING);
     expect(getSession(endpoint).activeAreas).toEqual([]);
   });
@@ -423,7 +426,9 @@ describe("a start HA never ran", () => {
     // started from HA
     room = "Living Room";
     await haState(endpoint, "cleaning");
-    expect(serviceArea(endpoint).progress).toEqual([]);
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: LIVING, status: Operating },
+    ]);
     expect(serviceArea(endpoint).currentArea).toBe(LIVING);
     expect(getSession(endpoint).activeAreas).toEqual([]);
   });
@@ -585,6 +590,53 @@ describe("selectAreas during a job", () => {
     expect(serviceArea(endpoint).currentArea).toBeNull();
     expect(serviceArea(endpoint).progress).toEqual([
       { areaId: LIVING, status: Pending },
+    ]);
+  });
+});
+
+describe("a clean started outside Matter, progress by room (MHUB-26)", () => {
+  it("walks the rooms the vacuum reports and ends with them all Completed", async () => {
+    const endpoint = await mount(roomSensorMapping);
+
+    room = "Kitchen";
+    await haState(endpoint, "cleaning");
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: KITCHEN, status: Operating },
+    ]);
+
+    room = "Living Room";
+    await haState(endpoint, "cleaning");
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: KITCHEN, status: Completed },
+      { areaId: LIVING, status: Operating },
+    ]);
+
+    await haState(endpoint, "docked");
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: KITCHEN, status: Completed },
+      { areaId: LIVING, status: Completed },
+    ]);
+    expect(serviceArea(endpoint).currentArea).toBeNull();
+  });
+
+  it("a controller stop leaves no Operating row behind", async () => {
+    const endpoint = await mount(roomSensorMapping);
+
+    room = "Kitchen";
+    await haState(endpoint, "cleaning");
+    await controllerStart(endpoint, RvcSupportedRunMode.Idle);
+
+    expect(serviceArea(endpoint).currentArea).toBeNull();
+    expect(statuses(endpoint)).toEqual([Completed]);
+  });
+
+  it("tracks a clean already running when the bridge starts", async () => {
+    room = "Kitchen";
+    const endpoint = await mount(roomSensorMapping, "cleaning");
+    await haState(endpoint, "cleaning");
+
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: KITCHEN, status: Operating },
     ]);
   });
 });

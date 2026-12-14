@@ -500,3 +500,55 @@ describe("updateCurrentRoomFromSensor with CLEAN_AREA rooms", () => {
     expect(currentAreaFor("Kitchen", [room(11, "Kitchen")])).toBe(11);
   });
 });
+
+describe("progress for a clean with no selected rooms (MHUB-26)", () => {
+  const { Completed, Operating } = ServiceArea.OperationalStatus;
+
+  function sessionWith(visited: number[]) {
+    const endpoint = {};
+    const session = getSession(endpoint);
+    session.activeAreas = [];
+    session.completedAreas = new Set(visited);
+    session.outsideClean = true;
+    return endpoint;
+  }
+
+  it("lists visited rooms as Completed and the current room as Operating", () => {
+    const endpoint = sessionWith([10, 11]);
+    const serviceArea = makeServiceArea(12);
+    proto.updateProgress.call({ endpoint }, serviceArea, 12);
+    expect(serviceArea.state.progress).toEqual([
+      { areaId: 10, status: Completed },
+      { areaId: 11, status: Completed },
+      { areaId: 12, status: Operating },
+    ]);
+  });
+
+  it("lists a revisited current room once, as Operating", () => {
+    const endpoint = sessionWith([10, 11]);
+    const serviceArea = makeServiceArea(10);
+    proto.updateProgress.call({ endpoint }, serviceArea, 10);
+    expect(serviceArea.state.progress).toEqual([
+      { areaId: 11, status: Completed },
+      { areaId: 10, status: Operating },
+    ]);
+  });
+
+  it("keeps visited rooms Completed when the run ends", () => {
+    const endpoint = sessionWith([10, 11]);
+    const serviceArea = makeServiceArea(null);
+    proto.updateProgressFromTracking.call({ endpoint }, serviceArea);
+    expect(serviceArea.state.progress).toEqual([
+      { areaId: 10, status: Completed },
+      { areaId: 11, status: Completed },
+    ]);
+  });
+
+  it("stays empty when the vacuum has reported no room yet", () => {
+    const endpoint = sessionWith([]);
+    const serviceArea = makeServiceArea(null);
+    proto.updateProgress.call({ endpoint }, serviceArea, null);
+    proto.updateProgressFromTracking.call({ endpoint }, serviceArea);
+    expect(serviceArea.state.progress).toEqual([]);
+  });
+});

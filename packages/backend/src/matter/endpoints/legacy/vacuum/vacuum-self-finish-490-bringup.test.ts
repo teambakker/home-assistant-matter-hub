@@ -368,10 +368,16 @@ describe("#492 clean started outside Matter after a controller job", () => {
     room = "Office";
     await haState(endpoint, "cleaning");
     expect(serviceArea(endpoint).selectedAreas).toEqual([]);
-    expect(serviceArea(endpoint).progress).toEqual([]);
+    // the old job's rows are gone, the outside clean shows its own (MHUB-26)
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: OFFICE, status: ServiceArea.OperationalStatus.Operating },
+    ]);
     expect(currentArea(endpoint)).toBe(OFFICE);
 
     await haState(endpoint, "docked");
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: OFFICE, status: ServiceArea.OperationalStatus.Completed },
+    ]);
     expect(serviceArea(endpoint).selectedAreas).toEqual(rooms);
 
     // Apple starts the same rooms again without re-sending them (#317)
