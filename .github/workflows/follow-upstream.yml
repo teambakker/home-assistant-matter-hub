@@ -1,0 +1,208 @@
+name: Follow Upstream
+
+# Fork only. Merges the latest upstream main and alpha (every release is a tag
+# on one of them) into this fork's main, so the fork's own change stays on top.
+# The merge is tested before it is pushed. A conflict or a failed test turns the
+# run red, leaves main alone and opens an issue. It builds and publishes no
+# image or package. Only the built in GITHUB_TOKEN is used, which GitHub does
+# not let push changes to workflow files: the issue then gives the commands.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Merge and test only: no push, no issue"
+        type: boolean
+        default: true
+      test_alarm:
+        description: "Fail on purpose to check that the issue gets opened"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: follow-upstream
+  cancel-in-progress: false
+
+jobs:
+  # Runs upstream code (install scripts, tests), so it gets no write access.
+  test:
+    name: "Merge and test"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      base: ${{ steps.follow.outputs.base }}
+      pins: ${{ steps.follow.outputs.pins }}
+      tree: ${{ steps.follow.outputs.tree }}
+      changed: ${{ steps.follow.outputs.changed }}
+      workflows_changed: ${{ steps.follow.outputs.workflows_changed }}
+      conflict_branch: ${{ steps.follow.outputs.conflict_branch }}
+      conflicts: ${{ steps.follow.outputs.conflicts }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the follow script
+        run: bash .github/scripts/follow-upstream.test.sh
+
+      - name: Test alarm
+        if: inputs.test_alarm
+        run: |
+          echo "::error::failing on purpose (test_alarm)"
+          exit 1
+
+      - name: Merge upstream
+        id: follow
+        run: bash .github/scripts/follow-upstream.sh
+
+      - name: Note workflow file changes
+        if: steps.follow.outputs.workflows_changed == 'true'
+        run: echo "::warning::upstream changed workflow files; GITHUB_TOKEN may not push them"
+
+      # The same checks as pull-request.yml, on the merged result.
+      - name: Setup Environment
+        if: steps.follow.outputs.changed == 'true'
+        uses: ./.github/actions/setup-node
+      - name: Install Dependencies
+        if: steps.follow.outputs.changed == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        if: steps.follow.outputs.changed == 'true'
+        run: pnpm run lint
+      - name: Test
+        if: steps.follow.outputs.changed == 'true'
+        run: pnpm run test
+      - name: Build
+        if: steps.follow.outputs.changed == 'true'
+        run: pnpm run build
+      - name: Use Node 22 for the smoke test
+        if: steps.follow.outputs.changed == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Smoke Test Package
+        if: steps.follow.outputs.changed == 'true'
+        run: bash .github/scripts/package-smoke.sh apps/home-assistant-matter-hub/package.tgz
+
+  push:
+    name: "Push to main"
+    needs: test
+    if: needs.test.outputs.changed == 'true' && inputs.dry_run != true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      error: ${{ steps.push.outputs.error }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.test.outputs.base }}
+          fetch-depth: 0
+
+      - name: Rebuild the tested merge
+        id: follow
+        env:
+          PINS: ${{ needs.test.outputs.pins }}
+          TESTED_TREE: ${{ needs.test.outputs.tree }}
+        run: |
+          bash .github/scripts/follow-upstream.sh
+          rebuilt="$(git rev-parse 'HEAD^{tree}')"
+          if [ "$rebuilt" != "$TESTED_TREE" ]; then
+            echo "::error::rebuilt tree $rebuilt differs from tested tree $TESTED_TREE"
+            exit 1
+          fi
+
+      # No force: if main moved meanwhile this fails and the next run redoes it.
+      - name: Push
+        id: push
+        run: |
+          status=0
+          git push origin HEAD:main 2>push-error.txt || status=$?
+          cat push-error.txt >&2
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "error<<END_OF_PUSH_ERROR"
+              cat push-error.txt
+              echo "END_OF_PUSH_ERROR"
+            } >>"$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+  report:
+    name: "Open or close the issue"
+    needs: [test, push]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (inputs.dry_run != true || inputs.test_alarm == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Follow upstream failed"
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TEST_RESULT: ${{ needs.test.result }}
+          PUSH_RESULT: ${{ needs.push.result }}
+          PINS: ${{ needs.test.outputs.pins }}
+          CONFLICT_BRANCH: ${{ needs.test.outputs.conflict_branch }}
+          CONFLICTS: ${{ needs.test.outputs.conflicts }}
+          WORKFLOWS_CHANGED: ${{ needs.test.outputs.workflows_changed }}
+          PUSH_ERROR: ${{ needs.push.outputs.error }}
+        run: |
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            --jq "map(select(.title == \"$TITLE\"))[0].number // empty")"
+
+          if [ "$FAILED" != "true" ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "Fixed: $RUN_URL passed."
+            fi
+            exit 0
+          fi
+
+          # One line that names this exact failure, so it is reported once.
+          key="upstream [$PINS] test $TEST_RESULT, push $PUSH_RESULT, conflicts [$CONFLICTS]"
+          {
+            echo "main was not changed. Run: $RUN_URL"
+            echo
+            echo '```'
+            echo "$key"
+            if [ -n "$CONFLICTS" ]; then
+              echo "conflict merging upstream $CONFLICT_BRANCH in: $CONFLICTS"
+            fi
+            if [ -n "$PUSH_ERROR" ]; then
+              echo "$PUSH_ERROR"
+            fi
+            echo '```'
+            echo
+            echo "To fix by hand, on a clone of this fork's main (your own token needs the workflow scope):"
+            echo
+            echo '```'
+            echo "git fetch https://github.com/RiDDiX/home-assistant-matter-hub.git main alpha"
+            echo "git merge <each commit in the first line above>   # resolve any conflict, then commit"
+            echo "pnpm install && pnpm run lint && pnpm run test && pnpm run build"
+            echo "git push origin HEAD:main"
+            echo '```'
+            if [ "$WORKFLOWS_CHANGED" = "true" ]; then
+              echo
+              echo "Upstream changed workflow files, which GITHUB_TOKEN may not push."
+            fi
+          } >body.md
+
+          if [ -z "$number" ]; then
+            gh issue create --title "$TITLE" --body-file body.md
+            exit 0
+          fi
+          seen="$(gh issue view "$number" --json body,comments --jq '[.body, .comments[].body] | join("\n")')"
+          if [[ "$seen" != *"$key"* ]]; then
+            gh issue comment "$number" --body-file body.md
+          fi
