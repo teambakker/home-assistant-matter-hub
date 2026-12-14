@@ -18,6 +18,10 @@ import {
   type VacuumChargingState,
 } from "./vacuum-battery.js";
 import {
+  getVacuumDockActivity,
+  getVacuumDockActivityStates,
+} from "./vacuum-dock-activity.js";
+import {
   getVacuumJobOperationalState,
   getVacuumJobPhase,
   shouldCompleteVacuumJob,
@@ -194,10 +198,12 @@ export const vacuumPause: ValueSetter<void> = (_, agent) => {
 
 export const VacuumRvcOperationalStateServer = RvcOperationalStateServer({
   getResumeError: getVacuumStartError,
-  getAdditionalOperationalStates: (_, agent) =>
-    agent.get(HomeAssistantEntityBehavior).state.mapping?.readinessEntity
+  getAdditionalOperationalStates: (_, agent) => [
+    ...(agent.get(HomeAssistantEntityBehavior).state.mapping?.readinessEntity
       ? [RvcOperationalState.OperationalState.UpdatingMaps]
-      : [],
+      : []),
+    ...getVacuumDockActivityStates(agent),
+  ],
   getRecheckAfterMs: (entity, agent) =>
     getVacuumReadiness(entity, agent)?.recheckAfterMs,
   isAtBase: (entity, agent) => {
@@ -232,6 +238,8 @@ export const VacuumRvcOperationalStateServer = RvcOperationalStateServer({
   getOperationalState(entity, agent): RvcOperationalState.OperationalState {
     const job = getVacuumJobOperationalState(entity, agent);
     if (job === RvcOperationalState.OperationalState.Paused) return job;
+    const dockActivity = getVacuumDockActivity(entity, agent);
+    if (dockActivity !== undefined) return dockActivity;
     const readiness = readinessReport(entity.state, agent);
     if (readiness?.kind === "updating_maps") {
       return RvcOperationalState.OperationalState.UpdatingMaps;
