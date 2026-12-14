@@ -372,7 +372,10 @@ describe("#562 all-rooms start from a controller", () => {
     room = "Living Room";
     await haState(endpoint, "cleaning");
     expect(serviceArea(endpoint).selectedAreas).toEqual([]);
-    expect(serviceArea(endpoint).progress).toEqual([]);
+    // no room list to wait on: only the room it is in now (MHUB-26)
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: LIVING, status: Operating },
+    ]);
     expect(serviceArea(endpoint).currentArea).toBe(LIVING);
     expect(getSession(endpoint).activeAreas).toEqual([]);
   });
@@ -423,7 +426,9 @@ describe("a start HA never ran", () => {
     // started from HA
     room = "Living Room";
     await haState(endpoint, "cleaning");
-    expect(serviceArea(endpoint).progress).toEqual([]);
+    expect(serviceArea(endpoint).progress).toEqual([
+      { areaId: LIVING, status: Operating },
+    ]);
     expect(serviceArea(endpoint).currentArea).toBe(LIVING);
     expect(getSession(endpoint).activeAreas).toEqual([]);
   });
