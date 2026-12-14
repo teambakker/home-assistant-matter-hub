@@ -583,26 +583,47 @@ class RvcRunModeServerBase extends Base {
           }
         }
 
-        // Strategy 3: Match by location name in supportedAreas. Names over
-        // 128 bytes are cut there; a cut name with a collision number won't match.
+        // Strategy 3: The vacuum's own room name, mapped to an HA area through
+        // CLEAN_AREA. Exact where the HA area is named differently.
         if (roomName) {
-          const name = (
-            trimToLength(roomName, 128, "") ?? roomName
-          ).toLowerCase();
-          const area = serviceArea.state.supportedAreas.find(
-            (a) =>
-              a.areaInfo.locationInfo?.locationName?.toLowerCase() === name,
+          const name = roomName.toLowerCase();
+          const room = homeAssistant.state.mapping?.cleanAreaRooms?.find(
+            (r) =>
+              isAllowedArea(r.areaId) &&
+              r.segmentNames?.some((n) => n.toLowerCase() === name),
           );
-          if (area && isAllowedArea(area.areaId)) {
-            return area.areaId;
+          if (room) {
+            return room.areaId;
           }
         }
+
         return null;
       };
 
+      // Strategy 4: Match by location name in supportedAreas. Names over
+      // 128 bytes are cut there; a cut name with a collision number won't match.
+      // Runs only after every segment based match failed on all areas, so an
+      // HA area named like another area's vacuum room cannot win over it.
+      const findAreaByName = (isAllowedArea: (id: number) => boolean) => {
+        if (!roomName) {
+          return null;
+        }
+        const name = (
+          trimToLength(roomName, 128, "") ?? roomName
+        ).toLowerCase();
+        const area = serviceArea.state.supportedAreas.find(
+          (a) => a.areaInfo.locationInfo?.locationName?.toLowerCase() === name,
+        );
+        return area && isAllowedArea(area.areaId) ? area.areaId : null;
+      };
+
+      const isActive = (id: number) => s.activeAreas.includes(id);
+      const isSupported = (id: number) => supportedAreaIds.includes(id);
       const matchedAreaId =
-        findArea((id) => s.activeAreas.includes(id)) ??
-        findArea((id) => supportedAreaIds.includes(id));
+        findArea(isActive) ??
+        findArea(isSupported) ??
+        findAreaByName(isActive) ??
+        findAreaByName(isSupported);
 
       if (matchedAreaId === null) {
         logger.info(

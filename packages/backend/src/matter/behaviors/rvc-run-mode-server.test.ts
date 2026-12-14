@@ -418,3 +418,85 @@ describe("update while unavailable", () => {
     expect(ctx.state.supportedModes).toEqual(roomModes.slice(0, 2));
   });
 });
+
+describe("updateCurrentRoomFromSensor with CLEAN_AREA rooms", () => {
+  const room = (areaId: number, name: string, segmentNames?: string[]) => ({
+    areaId,
+    haAreaId: name,
+    name,
+    segmentNames,
+  });
+
+  function currentAreaFor(
+    sensorState: string,
+    cleanAreaRooms: ReturnType<typeof room>[],
+    activeAreas: number[] = [],
+  ) {
+    const endpoint = {};
+    const serviceArea = {
+      state: {
+        currentArea: null as number | null,
+        progress: [] as ServiceArea.Progress[],
+        supportedAreas: cleanAreaRooms.map((r) => ({
+          areaId: r.areaId,
+          areaInfo: { locationInfo: { locationName: r.name } },
+        })),
+      },
+    };
+    const homeAssistant = {
+      state: {
+        mapping: { currentRoomEntity: "sensor.room", cleanAreaRooms },
+      },
+    };
+    const ctx = {
+      endpoint,
+      agent: {
+        // biome-ignore lint/suspicious/noExplicitAny: stub
+        get: (beh: any) =>
+          beh === HomeAssistantEntityBehavior ? homeAssistant : serviceArea,
+        env: {
+          get: () => ({
+            getState: () => ({ state: sensorState, attributes: {} }),
+          }),
+        },
+      },
+      trySetCurrentArea: proto.trySetCurrentArea,
+      updateProgress: proto.updateProgress,
+      logShortCircuitOnce: proto.logShortCircuitOnce,
+    };
+    getSession(endpoint).activeAreas = activeAreas;
+    proto.updateCurrentRoomFromSensor.call(ctx);
+    return serviceArea.state.currentArea;
+  }
+
+  it("finds the area by the vacuum's room name when the HA name differs", () => {
+    const rooms = [
+      room(11, "Staircase", ["Hall"]),
+      room(12, "Theater Room", ["Theatre Room"]),
+    ];
+    expect(currentAreaFor("Hall", rooms)).toBe(11);
+    expect(currentAreaFor("theatre room", rooms)).toBe(12);
+  });
+
+  it("prefers the vacuum's segment mapping over an equal HA area name", () => {
+    const rooms = [room(11, "Office"), room(12, "Study", ["Office"])];
+    expect(currentAreaFor("Office", rooms)).toBe(12);
+  });
+
+  it("takes the selected area when two areas hold the same room name", () => {
+    const rooms = [
+      room(11, "Upstairs bath", ["Bathroom"]),
+      room(12, "Downstairs bath", ["Bathroom"]),
+    ];
+    expect(currentAreaFor("Bathroom", rooms, [12])).toBe(12);
+  });
+
+  it("a segment match on an unselected area beats an HA name match on a selected one", () => {
+    const rooms = [room(11, "Office", ["Den"]), room(12, "Study", ["Office"])];
+    expect(currentAreaFor("Office", rooms, [11])).toBe(12);
+  });
+
+  it("still matches the HA area name without segment names", () => {
+    expect(currentAreaFor("Kitchen", [room(11, "Kitchen")])).toBe(11);
+  });
+});
