@@ -1,0 +1,158 @@
+import type { HomeAssistantEntityState } from "@home-assistant-matter-hub/common";
+import type { Agent } from "@matter/main";
+import { RvcCleanMode } from "@matter/main/clusters";
+import { describe, expect, it } from "vitest";
+import {
+  buildSupportedModes,
+  createCleanModeConfig,
+} from "./vacuum-rvc-clean-mode-server.js";
+
+const fan = [
+  "quiet",
+  "balanced",
+  "turbo",
+  "max",
+  "max_plus",
+  "off",
+  "smart_mode",
+  "custom",
+];
+const water = ["low", "medium", "high"];
+const options = ["vacuum", "vac_and_mop", "mop", "custom", "smart_mode"];
+const waterOptions = [
+  "off",
+  "mild",
+  "standard",
+  "intense",
+  "extreme",
+  "smart_mode",
+  "custom",
+];
+
+function fixture(speed: string, level: string, cleanState = "vac_and_mop") {
+  const sent: unknown[] = [];
+  const entity: HomeAssistantEntityState<{ fan_speed: string }> = {
+    entity_id: "vacuum.robot",
+    state: "docked",
+    attributes: { fan_speed: speed },
+    context: { id: "test" },
+    last_changed: "2026-01-01T00:00:00Z",
+    last_updated: "2026-01-01T00:00:00Z",
+  };
+  const states: Record<string, unknown> = {
+    "select.clean_mode": { state: cleanState, attributes: { options } },
+    "select.water": { state: level, attributes: { options: waterOptions } },
+  };
+  const agent = {
+    get: () => ({
+      entityId: "vacuum.robot",
+      state: {
+        mapping: {
+          cleaningModeEntity: "select.clean_mode",
+          mopIntensityEntity: "select.water",
+        },
+      },
+      callAction: (a: unknown) => sent.push(a),
+    }),
+    env: { get: () => ({ getState: (id: string) => states[id] }) },
+  } as unknown as Agent;
+  return { agent, entity, sent, states };
+}
+
+describe("Vacuum & Mop levels", () => {
+  const config = () => createCleanModeConfig(fan, water, options);
+
+  it("advertises three levels in their own range", () => {
+    const modes = buildSupportedModes(fan, water, options).filter(
+      (m) => m.mode >= 5 && m.mode < 10,
+    );
+    const { Vacuum, Mop, Quiet, Auto, Max } = RvcCleanMode.ModeTag;
+    expect(
+      modes.map((m) => [m.mode, m.label, m.modeTags.map((t) => t.value)]),
+    ).toEqual([
+      [5, "Vacuum & Mop Quiet", [Vacuum, Mop, Quiet]],
+      [6, "Vacuum & Mop Auto", [Vacuum, Mop, Auto]],
+      [7, "Vacuum & Mop Max", [Vacuum, Mop, Max]],
+    ]);
+  });
+
+  it.each([
+    [5, "quiet", "mild"],
+    [6, "balanced", "standard"],
+    [7, "max_plus", "intense"],
+  ])("mode %s sets clean type, suction and water", (mode, speed, level) => {
+    const { agent, sent } = fixture("off", "off", "vacuum");
+    const last = config().setCleanMode(mode, agent);
+    expect([...sent, last]).toEqual([
+      {
+        action: "select.select_option",
+        data: { option: "vac_and_mop" },
+        target: "select.clean_mode",
+      },
+      {
+        action: "vacuum.set_fan_speed",
+        data: { fan_speed: speed },
+        target: "vacuum.robot",
+      },
+      {
+        action: "select.select_option",
+        data: { option: level },
+        target: "select.water",
+      },
+    ]);
+  });
+
+  it.each([
+    ["quiet", "mild", 5],
+    ["balanced", "standard", 6],
+    ["max_plus", "intense", 7],
+    ["max_plus", "extreme", 7],
+    ["balanced", "extreme", 1],
+    ["turbo", "intense", 1],
+    ["balanced", "off", 1],
+    ["quiet", "off", 1],
+  ])("reports suction %s with water %s as mode %s", (speed, level, mode) => {
+    const { agent, entity } = fixture(speed, level);
+    expect(config().getCurrentMode(entity, agent)).toBe(mode);
+  });
+
+  it.each([
+    ["mild", 50],
+    ["standard", 51],
+    ["intense", 52],
+  ])("reports Mop water %s as mode %s", (level, mode) => {
+    const { agent, entity } = fixture("off", level, "mop");
+    expect(config().getCurrentMode(entity, agent)).toBe(mode);
+  });
+
+  it("does not report water off as a Mop level", () => {
+    const { agent, entity } = fixture("off", "off", "mop");
+    expect(config().getCurrentMode(entity, agent)).toBe(2);
+  });
+
+  it.each([
+    [
+      "a water select offering only off",
+      { state: "off", attributes: { options: ["off"] } },
+      "select.water",
+    ],
+    ["no cleaning type select", undefined, "select.clean_mode"],
+  ])("sends nothing with %s", (_name, replacement, id) => {
+    const { agent, sent, states } = fixture("off", "off", "vacuum");
+    states[id] = replacement;
+    expect(config().setCleanMode(5, agent)).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it("offers suction levels without a water entity", () => {
+    const modes = buildSupportedModes(fan, undefined, options);
+    expect(modes.filter((m) => m.mode >= 5 && m.mode < 10)).toHaveLength(3);
+  });
+
+  it("adds none to a vacuum only robot", () => {
+    const modes = buildSupportedModes(fan, water, ["vacuum"]);
+    expect(
+      modes.filter((m) => (m.mode >= 5 && m.mode < 10) || m.mode >= 50),
+    ).toEqual([]);
+  });
+});
