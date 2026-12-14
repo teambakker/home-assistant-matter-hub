@@ -18,6 +18,10 @@ import {
   type VacuumChargingState,
 } from "./vacuum-battery.js";
 import {
+  getVacuumDockActivity,
+  getVacuumDockActivityStates,
+} from "./vacuum-dock-activity.js";
+import {
   getVacuumJobOperationalState,
   getVacuumJobPhase,
   shouldCompleteVacuumJob,
@@ -194,10 +198,12 @@ export const vacuumPause: ValueSetter<void> = (_, agent) => {
 
 export const VacuumRvcOperationalStateServer = RvcOperationalStateServer({
   getResumeError: getVacuumStartError,
-  getAdditionalOperationalStates: (_, agent) =>
-    agent.get(HomeAssistantEntityBehavior).state.mapping?.readinessEntity
+  getAdditionalOperationalStates: (_, agent) => [
+    ...(agent.get(HomeAssistantEntityBehavior).state.mapping?.readinessEntity
       ? [RvcOperationalState.OperationalState.UpdatingMaps]
-      : [],
+      : []),
+    ...getVacuumDockActivityStates(agent),
+  ],
   getRecheckAfterMs: (entity, agent) =>
     getVacuumReadiness(entity, agent)?.recheckAfterMs,
   isAtBase: (entity, agent) => {
@@ -239,6 +245,10 @@ export const VacuumRvcOperationalStateServer = RvcOperationalStateServer({
     if (readiness?.kind === "blocked") {
       return RvcOperationalState.OperationalState.Error;
     }
+    // After readiness: a blocked readiness also reports an operational error,
+    // and a non-Error state beside an error would be inconsistent.
+    const dockActivity = getVacuumDockActivity(entity, agent);
+    if (dockActivity !== undefined) return dockActivity;
     return (
       job ??
       mapVacuumOperationalState(

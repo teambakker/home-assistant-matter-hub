@@ -26,11 +26,13 @@ const haStates = new WeakMap<object, OperationalState>();
 const errorTimers = new WeakMap<object, Timer>();
 
 // Operational states to advertise in operationalStateList.
-// Only include the well-established states from the base OperationalState
-// cluster (0-3) and the core RVC-specific states (64-66).
-// Matter 1.4 added new states (EmptyingDustBin=67, CleaningMop=68,
-// FillingWaterTank=69, UpdatingMaps=70) but controllers like Alexa
-// (Matter 1.3) may not handle them and could reject the device.
+// The base list holds the well-established states from the base OperationalState
+// cluster (0-3) and the core RVC-specific states (64-66). Matter 1.4 states
+// (EmptyingDustBin=67, CleaningMop=68, FillingWaterTank=69, UpdatingMaps=70)
+// are added per device through getAdditionalOperationalStates, only when the
+// device has a source for them (readiness sensor, dock activity sensor).
+// Controllers on Matter 1.3 (Alexa) are untested with those; Apple Home is the
+// target here.
 const advertisedOperationalStates: number[] = [
   OperationalState.Stopped,
   OperationalState.Running,
