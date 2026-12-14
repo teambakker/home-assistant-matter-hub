@@ -491,6 +491,11 @@ describe("updateCurrentRoomFromSensor with CLEAN_AREA rooms", () => {
     expect(currentAreaFor("Bathroom", rooms, [12])).toBe(12);
   });
 
+  it("a segment match on an unselected area beats an HA name match on a selected one", () => {
+    const rooms = [room(11, "Office", ["Den"]), room(12, "Study", ["Office"])];
+    expect(currentAreaFor("Office", rooms, [11])).toBe(12);
+  });
+
   it("still matches the HA area name without segment names", () => {
     expect(currentAreaFor("Kitchen", [room(11, "Kitchen")])).toBe(11);
   });
