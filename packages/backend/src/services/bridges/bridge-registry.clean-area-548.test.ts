@@ -58,3 +58,16 @@ describe("BridgeRegistry CLEAN_AREA segments (#548)", () => {
     }
   });
 });
+
+// The current room sensor reports the vacuum's own room name, which often
+// differs from the HA area name ("Theatre Room" in the area "Theater Room").
+describe("BridgeRegistry CLEAN_AREA segment names", () => {
+  it("keeps the vacuum room names mapped to each area", async () => {
+    const { registry } = sut(true);
+    const rooms = await registry.resolveCleanAreaRooms(
+      "vacuum.robo",
+      VacuumDeviceFeature.CLEAN_AREA,
+    );
+    expect(rooms.map((r) => r.segmentNames)).toEqual([["Kitchen"]]);
+  });
+});

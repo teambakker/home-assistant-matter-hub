@@ -805,6 +805,7 @@ export class BridgeRegistry {
       // Fetch the vacuum's current segments to detect stale area_mapping
       // entries whose segment IDs no longer exist on the device.
       let validSegmentIds: Set<string> | undefined;
+      const segmentNameById = new Map<string, string>();
       // admin only in HA, a refusal would log an error there per call (#548)
       if (this.client.isAdmin !== false) {
         try {
@@ -816,6 +817,9 @@ export class BridgeRegistry {
           });
           if (Array.isArray(segmentsResponse)) {
             validSegmentIds = new Set(segmentsResponse.map((s) => s.id));
+            for (const segment of segmentsResponse) {
+              segmentNameById.set(segment.id, segment.name);
+            }
             BridgeRegistry.cleanAreaLogger.debug(
               `${entityId}: Current vacuum segments: ${[...validSegmentIds].join(", ")}`,
             );
@@ -853,6 +857,9 @@ export class BridgeRegistry {
           areaId: hashAreaId(haAreaId),
           haAreaId,
           name: areaName,
+          segmentNames: segments.flatMap(
+            (sid) => segmentNameById.get(sid) || [],
+          ),
         });
       }
 

@@ -118,6 +118,11 @@ export interface CleanAreaRoom {
   haAreaId: string;
   /** Human-readable area name from HA area registry */
   name: string;
+  /**
+   * The vacuum's own names for the segments mapped to this area. A current
+   * room sensor reports these, not the HA area name.
+   */
+  segmentNames?: string[];
 }
 
 export interface VacuumDeviceAttributes {

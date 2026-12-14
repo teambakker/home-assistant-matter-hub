@@ -581,7 +581,21 @@ class RvcRunModeServerBase extends Base {
           }
         }
 
-        // Strategy 3: Match by location name in supportedAreas. Names over
+        // Strategy 3: The vacuum's own room name, mapped to an HA area through
+        // CLEAN_AREA. Exact where the HA area is named differently.
+        if (roomName) {
+          const name = roomName.toLowerCase();
+          const room = homeAssistant.state.mapping?.cleanAreaRooms?.find(
+            (r) =>
+              isAllowedArea(r.areaId) &&
+              r.segmentNames?.some((n) => n.toLowerCase() === name),
+          );
+          if (room) {
+            return room.areaId;
+          }
+        }
+
+        // Strategy 4: Match by location name in supportedAreas. Names over
         // 128 bytes are cut there; a cut name with a collision number won't match.
         if (roomName) {
           const name = (
