@@ -19,6 +19,7 @@ check() { # description, expected, actual
     echo "ok   $1"
   else
     echo "FAIL $1: expected [$2], got [$3]"
+    if [ -f "${WORLD:-}/log" ]; then cat "$WORLD/log"; fi
     failures=$((failures + 1))
   fi
 }
