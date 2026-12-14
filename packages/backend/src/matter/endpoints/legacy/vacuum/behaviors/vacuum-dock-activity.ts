@@ -15,7 +15,6 @@ const { EmptyingDustBin, CleaningMop } = RvcOperationalState.OperationalState;
 const dockActivityByStatus: Readonly<Record<string, OperationalState>> = {
   emptying_the_bin: EmptyingDustBin,
   washing_the_mop: CleaningMop,
-  back_to_dock_washing_duster: CleaningMop,
 };
 
 export function dockActivityFromStatus(

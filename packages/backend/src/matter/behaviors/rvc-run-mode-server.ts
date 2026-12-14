@@ -136,6 +136,8 @@ const idleOperationalStates = new Set<number>([
   RvcOperationalState.OperationalState.Stopped,
   RvcOperationalState.OperationalState.Charging,
   RvcOperationalState.OperationalState.Docked,
+  RvcOperationalState.OperationalState.EmptyingDustBin,
+  RvcOperationalState.OperationalState.CleaningMop,
 ]);
 
 export function newCleaningSession(): CleaningSession {

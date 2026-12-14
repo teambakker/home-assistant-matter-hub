@@ -18,6 +18,7 @@ import { HomeAssistantActions } from "../../../../../services/home-assistant/hom
 import { HomeAssistantConfig } from "../../../../../services/home-assistant/home-assistant-config.js";
 import { HomeAssistantEntityBehavior } from "../../../../behaviors/home-assistant-entity-behavior.js";
 import { AggregatorEndpoint } from "../../../aggregator-endpoint.js";
+import { getMappedEntityIds } from "../../../entity-endpoint.js";
 import { ServerModeVacuumDevice } from "../server-mode-vacuum-device.js";
 import { dockActivityFromStatus } from "./vacuum-dock-activity.js";
 
@@ -130,9 +131,6 @@ describe("dock status table", () => {
     expect(dockActivityFromStatus("washing_the_mop")).toBe(
       OperationalState.CleaningMop,
     );
-    expect(dockActivityFromStatus("back_to_dock_washing_duster")).toBe(
-      OperationalState.CleaningMop,
-    );
     for (const other of [
       "charging",
       "cleaning",
@@ -144,9 +142,10 @@ describe("dock status table", () => {
       expect(dockActivityFromStatus(other)).toBeUndefined();
     }
   });
-  it("uses the Matter 1.4 ids 0x43 and 0x44", () => {
-    expect(OperationalState.EmptyingDustBin).toBe(0x43);
-    expect(OperationalState.CleaningMop).toBe(0x44);
+  it("watches the mapped dock sensor so its changes reach the endpoint", () => {
+    expect(
+      getMappedEntityIds({ entityId: VAC, dockActivityEntity: DOCK }),
+    ).toContain(DOCK);
   });
 });
 

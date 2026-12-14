@@ -238,8 +238,6 @@ export const VacuumRvcOperationalStateServer = RvcOperationalStateServer({
   getOperationalState(entity, agent): RvcOperationalState.OperationalState {
     const job = getVacuumJobOperationalState(entity, agent);
     if (job === RvcOperationalState.OperationalState.Paused) return job;
-    const dockActivity = getVacuumDockActivity(entity, agent);
-    if (dockActivity !== undefined) return dockActivity;
     const readiness = readinessReport(entity.state, agent);
     if (readiness?.kind === "updating_maps") {
       return RvcOperationalState.OperationalState.UpdatingMaps;
@@ -247,6 +245,10 @@ export const VacuumRvcOperationalStateServer = RvcOperationalStateServer({
     if (readiness?.kind === "blocked") {
       return RvcOperationalState.OperationalState.Error;
     }
+    // After readiness: a blocked readiness also reports an operational error,
+    // and a non-Error state beside an error would be inconsistent.
+    const dockActivity = getVacuumDockActivity(entity, agent);
+    if (dockActivity !== undefined) return dockActivity;
     return (
       job ??
       mapVacuumOperationalState(
