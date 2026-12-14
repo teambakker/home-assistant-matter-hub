@@ -88,11 +88,17 @@ describe("combined-only cleaning modes", () => {
       target: "select.water",
       data: { option: "medium" },
     });
+    // The level sets suction too, between the clean type and the water.
     expect(actions).toEqual([
       {
         action: "select.select_option",
         target: "select.clean_mode",
         data: { option: "vac_and_mop" },
+      },
+      {
+        action: "vacuum.set_fan_speed",
+        target: "vacuum.robot",
+        data: { fan_speed: "balanced" },
       },
     ]);
   });
@@ -157,7 +163,7 @@ describe("combined-only cleaning modes", () => {
     const { agent, entity } = fixture(options, "vac_and_mop");
     expect(
       createCleanModeConfig(fan, water, options).getCurrentMode(entity, agent),
-    ).toBe(1);
+    ).toBe(7);
   });
   it.each([
     ["mop", ["vacuum"]],
