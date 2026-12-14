@@ -19,6 +19,10 @@ inputs:
   channel:
     description: "The channel tag to add"
     required: true
+  image-basename:
+    description: "Image name without the dockerfile type suffix (default: upstream)"
+    required: false
+    default: "ghcr.io/riddix/home-assistant-matter-hub"
 
 runs:
   using: composite
@@ -27,7 +31,7 @@ runs:
       id: meta
       shell: bash
       env:
-        DOCKER_IMAGE_BASENAME: ghcr.io/riddix/home-assistant-matter-hub
+        DOCKER_IMAGE_BASENAME: ${{ inputs.image-basename }}
       run: |
         CONTEXT=$(dirname "${{inputs.dockerfile}}")
         DOCKER_TYPE=$(basename "${{inputs.dockerfile}}" .Dockerfile)
