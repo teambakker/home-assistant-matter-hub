@@ -12,7 +12,22 @@ cat >"$ROOT/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$CALLS"
 case "$1 $2" in
-  "issue list") printf '%s' "$OPEN_NUMBER" ;;
+  # As seen on the real fork: gh's --author search returns nothing for the bot.
+  # A stranger's issue with the same title is always open too.
+  "issue list")
+    filter="" author=""
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --jq ]; then filter="$2"; fi
+      if [ "$1" = --author ]; then author="$2"; fi
+      shift
+    done
+    issues='[{"number":99,"title":"Follow upstream failed","author":{"login":"stranger"}}'
+    if [ -n "$OPEN_NUMBER" ]; then
+      issues="$issues,{\"number\":$OPEN_NUMBER,\"title\":\"Follow upstream failed\",\"author\":{\"login\":\"app/github-actions\"}}"
+    fi
+    if [ -n "$author" ]; then issues="["; fi
+    printf '%s]' "$issues" | jq -r "$filter"
+    ;;
   "issue view") cat "$SEEN" ;;
   "issue create" | "issue comment") cp body.md "$SEEN" ;;
 esac
@@ -72,8 +87,8 @@ report failure skipped "" 7 CONFLICTS=b.txt CONFLICT_BRANCH=alpha PINS="1111 333
 check "new conflict: comments" comment "$did"
 
 report success success true 7
-check "only its own issue is looked for" yes \
-  "$(grep -q -- '--author app/github-actions' "$ROOT/calls" && echo yes || echo no)"
+check "the workflow's own issue is closed, not the stranger's" yes \
+  "$(grep -q '^issue close 7 ' "$ROOT/calls" && echo yes || echo no)"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures failed"
