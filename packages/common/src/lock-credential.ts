@@ -1,3 +1,5 @@
+import type { EntityNames } from "./bridge-data.js";
+
 /**
  * Lock credential configuration for Matter DoorLock PIN support
  */
@@ -19,6 +21,8 @@ export interface LockCredential {
   name?: string;
   /** Whether this credential is enabled */
   enabled: boolean;
+  /** Set by an explicit disable only, a user without a PIN stores enabled false by default */
+  disabled?: boolean;
   /** Timestamp when this credential was created */
   createdAt: number;
   /** Timestamp when this credential was last updated */
@@ -91,4 +95,6 @@ export interface SanitizedLockCredential {
  */
 export interface LockCredentialsResponse {
   credentials: SanitizedLockCredential[];
+  // UI names per lock entity_id, never stored with a credential
+  names?: Record<string, EntityNames>;
 }

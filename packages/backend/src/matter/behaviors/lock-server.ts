@@ -1,10 +1,16 @@
 import type {
+  EntityMappingConfig,
   HomeAssistantEntityInformation,
   LockCredential,
 } from "@home-assistant-matter-hub/common";
 import { Logger, Seconds, Time, type Timer, Timestamp } from "@matter/general";
 import { DoorLockServer as Base } from "@matter/main/behaviors";
 import { DoorLock } from "@matter/main/clusters";
+import {
+  type ClusterModel,
+  CommandModel,
+  FieldModel,
+} from "@matter/main/model";
 import { FabricManager } from "@matter/main/protocol";
 import {
   FabricIndex,
@@ -20,6 +26,7 @@ import {
 import {
   LockCredentialStorage,
   MAX_PIN_SLOTS,
+  pinStartsEnabled,
 } from "../../services/storage/lock-credential-storage.js";
 import { applyPatchState } from "../../utils/apply-patch-state.js";
 import { trimToLength } from "../../utils/trim-to-length.js";
@@ -29,6 +36,46 @@ import type { ValueGetter, ValueSetter } from "./utils/cluster-config.js";
 import LockState = DoorLock.LockState;
 
 const logger = Logger.get("LockServer");
+
+/** DoorLock response status permits global AND cluster-specific status values. */
+export function credentialResponseSchema(base: ClusterModel): ClusterModel {
+  const schema = base.clone();
+  const response = schema.commands.find(
+    (command) => command.name === "SetCredentialResponse",
+  );
+  const status = response?.fields.find((field) => field.id === 0);
+  if (!status) throw new Error("Missing SetCredentialResponse status schema");
+  const patchedStatus = new FieldModel(status);
+  patchedStatus.type = "enum8";
+  patchedStatus.children = [
+    ...Object.entries(Status)
+      .filter(([, value]) => typeof value === "number")
+      .map(
+        ([name, id]) =>
+          new FieldModel({ name, id: id as number, conformance: "M" }),
+      ),
+    new FieldModel({
+      name: "Duplicate",
+      id: DoorLock.StatusCode.Duplicate,
+      conformance: "M",
+    }),
+    new FieldModel({
+      name: "Occupied",
+      id: DoorLock.StatusCode.Occupied,
+      conformance: "M",
+    }),
+  ];
+  const patchedResponse = new CommandModel(response!.valueOf());
+  patchedResponse.children = response!.fields.map((field) =>
+    field.id === 0 ? patchedStatus : new FieldModel(field),
+  );
+  const ownIndex = schema.children.findIndex(
+    (child) => child.name === "SetCredentialResponse",
+  );
+  if (ownIndex >= 0) schema.children.splice(ownIndex, 1, patchedResponse);
+  else schema.children.push(patchedResponse);
+  return schema;
+}
 
 export interface LockServerConfig {
   getLockState: ValueGetter<LockState>;
@@ -88,27 +135,43 @@ export function buildUsercodeClearAction(
   };
 }
 
-// Reads the passthrough config off the entity mapping. Undefined = feature off.
-function usercodePassthroughFrom(
-  homeAssistant: HomeAssistantEntityBehavior,
+// Reads the passthrough config off an entity mapping. Undefined = feature off.
+export function usercodePassthroughFrom(
+  mapping:
+    | Pick<EntityMappingConfig, "lockUsercodeService" | "lockUsercodeSlot">
+    | undefined,
+  entityId: string,
+  actions: HomeAssistantActions,
 ): UsercodePassthrough | undefined {
-  const service = homeAssistant.state.mapping?.lockUsercodeService?.trim();
+  const service = mapping?.lockUsercodeService?.trim();
   if (!service) {
     return undefined;
   }
   return {
     service,
-    slot: homeAssistant.state.mapping?.lockUsercodeSlot ?? 1,
+    slot: mapping?.lockUsercodeSlot ?? 1,
     program: async (action) => {
-      homeAssistant.assertAvailable();
+      // Optional call: test stubs define neither member.
+      if (
+        actions.available === false ||
+        actions.isTargetBlocked?.(entityId) === true
+      ) {
+        throw new Error("Home Assistant is not reachable");
+      }
       const [domain, name] = action.action.split(".");
-      await homeAssistant.env
-        .get(HomeAssistantActions)
-        .callAction(domain, name, action.data, {
-          entity_id: homeAssistant.entityId,
-        });
+      await actions.callAction(domain, name, action.data, {
+        entity_id: entityId,
+      });
     },
   };
+}
+
+function passthroughOf(homeAssistant: HomeAssistantEntityBehavior) {
+  return usercodePassthroughFrom(
+    homeAssistant.state.mapping,
+    homeAssistant.entityId,
+    homeAssistant.env.get(HomeAssistantActions),
+  );
 }
 
 // min/maxPinCodeLength are uint8, Matter spec keeps them 1..20.
@@ -219,7 +282,7 @@ function hasStoredCredentialHelper(
 }
 
 function pinSlotCapacity(homeAssistant: HomeAssistantEntityBehavior): number {
-  return usercodePassthroughFrom(homeAssistant)
+  return homeAssistant.state.mapping?.lockUsercodeService?.trim()
     ? SUPPORTED_SLOT
     : MAX_PIN_SLOTS;
 }
@@ -325,7 +388,7 @@ export function buildGetUserResponse(
       "PIN User",
     userUniqueId: credential.userUniqueId ?? slot,
     userStatus:
-      hasPin && !credential.enabled
+      credential.disabled || (hasPin && !credential.enabled)
         ? DoorLock.UserStatus.OccupiedDisabled
         : DoorLock.UserStatus.OccupiedEnabled,
     userType: DoorLock.UserType.UnrestrictedUser,
@@ -463,14 +526,27 @@ export async function applySetCredential(
     if (!/^\d+$/.test(pinCode)) {
       return reply(Status.InvalidCommand);
     }
-    const duplicate = (
-      await storage.matchingSlots(entityId, pinCode, capacity)
-    ).some(
+    const matchingSlots = await storage.matchingSlots(
+      entityId,
+      pinCode,
+      capacity,
+    );
+    // Existing legacy duplicates must not make an unchanged Modify fail.
+    // Ownership and user-index checks below still apply; changing a PIN to
+    // another user's code remains forbidden.
+    const unchanged =
+      request.operationType === DoorLock.DataOperationType.Modify &&
+      matchingSlots.some(
+        (slot) =>
+          (storage.getCredential(entityId, slot)?.credentialIndex ?? slot) ===
+          index,
+      );
+    const duplicate = matchingSlots.some(
       (slot) =>
         (storage.getCredential(entityId, slot)?.credentialIndex ?? slot) !==
         index,
     );
-    if (duplicate) {
+    if (duplicate && !unchanged) {
       return reply(DoorLock.StatusCode.Duplicate);
     }
     // Add and Modify were treated the same, so Add silently overwrote an occupied
@@ -528,6 +604,14 @@ export async function applySetCredential(
     } else {
       return reply(Status.InvalidCommand);
     }
+    const user = storage.getCredential(entityId, slot);
+    // A SetCredential that creates the user carries the user's status.
+    const createDisabled =
+      !user && request.userStatus === DoorLock.UserStatus.OccupiedDisabled;
+    // Only the hash is kept, so a disabled keypad code could not come back.
+    if (passthrough && (createDisabled || !pinStartsEnabled(user))) {
+      return reply(Status.InvalidCommand);
+    }
     // Program the physical lock before storing, so a lock that rejects the code
     // fails the command instead of leaving a PIN the keypad does not know.
     if (passthrough) {
@@ -539,9 +623,10 @@ export async function applySetCredential(
             pinCode,
           ),
         );
-      } catch (error) {
+      } catch {
+        // Home Assistant's error text may echo the PIN.
         logger.warn(
-          `Programming the PIN on ${entityId} failed, credential not stored: ${error instanceof Error ? error.message : String(error)}`,
+          `Programming the PIN on ${entityId} failed, credential not stored`,
         );
         return reply(Status.Failure);
       }
@@ -550,8 +635,7 @@ export async function applySetCredential(
       {
         entityId,
         pinCode,
-        // shortcut: Add enables a user SetUser created disabled, upgrade if a controller relies on it.
-        enabled: add ? true : undefined,
+        enabled: createDisabled ? false : undefined,
         lastModifiedFabricIndex: fabricIndex,
         creatorFabricIndex: fabricIndex,
         creatorFabricId: fabricId,
@@ -575,6 +659,7 @@ export async function applySetUser(
   fabricIndex: number | undefined,
   capacity = SUPPORTED_SLOT,
   fabricId?: string,
+  passthrough?: UsercodePassthrough,
 ): Promise<void> {
   const slot = normalizeSupportedIndex(request.userIndex, capacity);
   if (slot === null) {
@@ -612,11 +697,14 @@ export async function applySetUser(
     let enabled: boolean | undefined;
     if (request.userStatus === DoorLock.UserStatus.OccupiedDisabled) {
       enabled = false;
-    } else if (
-      request.userStatus === DoorLock.UserStatus.OccupiedEnabled &&
-      existing?.pinCodeHash
-    ) {
+    } else if (request.userStatus === DoorLock.UserStatus.OccupiedEnabled) {
       enabled = true;
+    }
+    if (passthrough && existing?.pinCodeHash && enabled === false) {
+      throw new StatusResponseError(
+        "A PIN programmed on the keypad cannot be disabled",
+        StatusCode.InvalidCommand,
+      );
     }
     await storage.setUser(
       {
@@ -663,7 +751,7 @@ export async function applyClearCredential(
           ? !!storage.getCredential(entityId, slot)?.pinCodeHash
           : slot === slotOfCredential(storage, entityId, index, capacity),
       );
-    await clearStoredAndPhysical(env, entityId, passthrough, slots);
+    await clearStoredAndPhysical(env, entityId, passthrough, slots, capacity);
   });
 }
 
@@ -676,8 +764,15 @@ async function clearStoredAndPhysical(
   entityId: string,
   passthrough: UsercodePassthrough | undefined,
   slots: number[],
+  capacity: number,
 ): Promise<void> {
-  if (passthrough) {
+  const storage = env.get(LockCredentialStorage);
+  // Only a stored PIN within the capacity is on the keypad, leave other codes.
+  const onKeypad = slots.some(
+    (slot) =>
+      slot <= capacity && !!storage.getCredential(entityId, slot)?.pinCodeHash,
+  );
+  if (passthrough && onKeypad) {
     try {
       await passthrough.program(
         buildUsercodeClearAction(passthrough.service, passthrough.slot),
@@ -692,7 +787,6 @@ async function clearStoredAndPhysical(
       );
     }
   }
-  const storage = env.get(LockCredentialStorage);
   for (const slot of slots) {
     await storage.deleteCredential(entityId, slot);
   }
@@ -725,15 +819,7 @@ export async function applyClearUser(
     const slots = storage
       .getSlots(entityId)
       .filter((slot) => userIndex === 0xfffe || slot === userIndex);
-    const hadCredential = slots.some(
-      (slot) => !!storage.getCredential(entityId, slot)?.pinCodeHash,
-    );
-    await clearStoredAndPhysical(
-      env,
-      entityId,
-      hadCredential ? passthrough : undefined,
-      slots,
-    );
+    await clearStoredAndPhysical(env, entityId, passthrough, slots, capacity);
   });
 }
 
@@ -1150,6 +1236,9 @@ const PinCredentialBase = Base.with(
 });
 
 class LockServerWithPinBase extends PinCredentialBase {
+  static override readonly schema = credentialResponseSchema(
+    PinCredentialBase.schema,
+  );
   declare state: LockServerWithPinBase.State;
 
   override async initialize() {
@@ -1258,6 +1347,7 @@ class LockServerWithPinBase extends PinCredentialBase {
       this.context.fabric,
       pinSlotCapacity(homeAssistant),
       callerFabricId(this),
+      passthroughOf(homeAssistant),
     );
   }
 
@@ -1267,7 +1357,7 @@ class LockServerWithPinBase extends PinCredentialBase {
       this.env,
       homeAssistant.entityId,
       request,
-      usercodePassthroughFrom(homeAssistant),
+      passthroughOf(homeAssistant),
       pinSlotCapacity(homeAssistant),
     );
   }
@@ -1282,7 +1372,7 @@ class LockServerWithPinBase extends PinCredentialBase {
       request,
       this.context.fabric,
       effectivePinCodeLengths(homeAssistant.state.mapping),
-      usercodePassthroughFrom(homeAssistant),
+      passthroughOf(homeAssistant),
       pinSlotCapacity(homeAssistant),
       callerFabricId(this),
     );
@@ -1308,7 +1398,7 @@ class LockServerWithPinBase extends PinCredentialBase {
       this.env,
       homeAssistant.entityId,
       request,
-      usercodePassthroughFrom(homeAssistant),
+      passthroughOf(homeAssistant),
       pinSlotCapacity(homeAssistant),
     );
   }
@@ -1358,6 +1448,9 @@ const PinCredentialUnboltBase = Base.with(
 });
 
 class LockServerWithPinAndUnboltBase extends PinCredentialUnboltBase {
+  static override readonly schema = credentialResponseSchema(
+    PinCredentialUnboltBase.schema,
+  );
   declare state: LockServerWithPinAndUnboltBase.State;
 
   override async initialize() {
@@ -1477,6 +1570,7 @@ class LockServerWithPinAndUnboltBase extends PinCredentialUnboltBase {
       this.context.fabric,
       pinSlotCapacity(homeAssistant),
       callerFabricId(this),
+      passthroughOf(homeAssistant),
     );
   }
 
@@ -1486,7 +1580,7 @@ class LockServerWithPinAndUnboltBase extends PinCredentialUnboltBase {
       this.env,
       homeAssistant.entityId,
       request,
-      usercodePassthroughFrom(homeAssistant),
+      passthroughOf(homeAssistant),
       pinSlotCapacity(homeAssistant),
     );
   }
@@ -1501,7 +1595,7 @@ class LockServerWithPinAndUnboltBase extends PinCredentialUnboltBase {
       request,
       this.context.fabric,
       effectivePinCodeLengths(homeAssistant.state.mapping),
-      usercodePassthroughFrom(homeAssistant),
+      passthroughOf(homeAssistant),
       pinSlotCapacity(homeAssistant),
       callerFabricId(this),
     );
@@ -1527,7 +1621,7 @@ class LockServerWithPinAndUnboltBase extends PinCredentialUnboltBase {
       this.env,
       homeAssistant.entityId,
       request,
-      usercodePassthroughFrom(homeAssistant),
+      passthroughOf(homeAssistant),
       pinSlotCapacity(homeAssistant),
     );
   }
