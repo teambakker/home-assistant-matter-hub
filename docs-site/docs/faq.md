@@ -129,6 +129,25 @@ An administrator keeps everything working. A normal user (default Users group) w
 
 Home Assistant counts a wrong or deleted token as a failed login from `127.0.0.1`. If you have set `login_attempts_threshold` in the `http` integration, repeated starts with a bad token can ban `127.0.0.1`, and you then have to remove it from `ip_bans.yaml` by hand.
 
+## Do I need a login?
+
+It depends on how you open HAMH:
+
+| How you open HAMH | Login needed? |
+|-------------------|---------------|
+| Add-on, from the Home Assistant sidebar | No, Home Assistant has already checked who you are. Since v2.1.2 and v2.2.0-alpha.1037 a login set under **Settings** is skipped there. v2.1.1 and older ask for it and the page may not load. |
+| Add-on, through `allow_local_access` | Only when `local_api_password` or a login under **Settings** is set, see [the next section](#how-can-an-integration-on-the-same-host-reach-the-add-on-api). |
+| Docker or standalone, in a browser on the same machine | Only for installing, uploading or removing plugins, restoring a backup, restarting the app and downloading a backup with the Matter identity. |
+| Docker or standalone, from another device | Yes, or list the address of the device in `--http-ip-whitelist`. |
+
+How to set a login, remove it or get back in after a lockout is described under [Configuration options](./getting-started/installation.md#23-configuration-options).
+
+### What happens when I restore a Home Assistant backup?
+
+Home Assistant puts the files and options of the add-on back itself, no HAMH login is involved. Your bridges, pairings, add-on options and a login set under **Settings** come back as they were when the backup was made.
+
+The `403` in the v2.1.1 notes is about **Settings → Backup & Restore** inside HAMH on Docker and standalone.
+
 ## How can an integration on the same host reach the add-on API?
 
 Available in the add-on since v2.1.0. In v2.1.0-alpha.990 setting `local_api_password` alone turned this on; since v2.1.0-alpha.991 it needs `allow_local_access`.
@@ -296,8 +315,8 @@ Keep the custom names and entity mappings too: they are keyed by `entity_id`, an
 
 ## What's the difference between Stable and Alpha?
 
-- **Stable** (v2.1.1): Production-ready, recommended for daily use
-- **Alpha**: Ahead of Stable (v2.1.1); fixes and features land here first and may contain bugs
+- **Stable** (v2.1.2): Production-ready, recommended for daily use
+- **Alpha**: Ahead of Stable (v2.1.2); fixes and features land here first and may contain bugs
 
 See the [Alpha Features Guide](./guides/alpha-features.md) for details on alpha features.
 
@@ -363,7 +382,7 @@ Since v2.0.24, thermostats support **auto-resume**, when off and you set a tempe
 
 If not working:
 
-- Update to v2.0.36+ (current stable: v2.1.1)
+- Update to v2.0.36+ (current stable: v2.1.2)
 - Only works for single-temp mode (not range/auto)
 - Thermostat must be in "Off" state
 
