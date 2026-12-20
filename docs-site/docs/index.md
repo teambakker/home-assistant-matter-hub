@@ -31,7 +31,7 @@ of port forwarding etc.
 
 ### Read this before updating to v2.1.1
 
-- **Home Assistant add-on, opened from the sidebar**: nothing to do. Everything keeps working without a login, and restoring a Home Assistant backup does not need one either. Do not set a login under Settings on v2.1.1 or older, the sidebar page then asks for it too and may not load ([#585](https://github.com/RiDDiX/home-assistant-matter-hub/issues/585)). If that already happened, turn on `allow_local_access` in the add-on configuration, set any `local_api_password` and restart the add-on. Later versions do not ask in the sidebar.
+- **Home Assistant add-on, opened from the sidebar**: nothing to do. Everything keeps working without a login, and restoring a Home Assistant backup does not need one either. Do not set a login under Settings on v2.1.1 or older, the sidebar page then asks for it too and may not load ([#585](https://github.com/RiDDiX/home-assistant-matter-hub/issues/585)). v2.1.2 fixes this: after the update the sidebar opens again, and you can keep the login or remove it under Settings. If you have to stay on v2.1.1, turn on `allow_local_access` and set any `local_api_password` in the add-on configuration, then restart the add-on. It needs both, and the sidebar only opens as long as both stay set. After a later update, clear `local_api_password` again if you want to change or remove the login under Settings.
 - **Docker and standalone without a web login**: installing, uploading or removing plugins, restoring a HAMH backup, restarting the app and downloading a backup that contains the Matter identity now answer `403`, also in a browser on the same machine. Set `HAMH_HTTP_AUTH_USERNAME` and `HAMH_HTTP_AUTH_PASSWORD`, or a login under Settings, to use them. Addresses listed in `--http-ip-whitelist` keep working without a login.
 - **Add-on with `allow_local_access` turned on**: without a `local_api_password` or a login under Settings, every program on the Home Assistant host can use all of these actions. Set `local_api_password` if you do not want that.
 - The [FAQ](./faq.md#do-i-need-a-login) lists who needs a login.
@@ -718,6 +718,11 @@ Home, ...) are not placed in the same network segment. Please make sure to revie
 
 <details>
 <summary><strong>🧪 Alpha (v2.2.0-alpha.x)</strong></summary>
+
+**v2.2.0-alpha.1049:**
+- **Login limits** ([#594](https://github.com/RiDDiX/home-assistant-matter-hub/issues/594)): Settings now refuses a username or password with more than 256 characters, line breaks or control characters. Before, a far too long login or one with such characters could be saved and lock you out of the web UI. A login that is already saved keeps working as before.
+- **Failed loads**: the dashboard and the health page now show why loading failed. The bridge pages show that the bridges could not be loaded, before they said that the bridge was not found or opened an empty form.
+- **API**: requests without a JSON body now get a `400`, before some routes answered with a `500`.
 
 **v2.2.0-alpha.1048:**
 - **Update notes for v2.1.1** ([#560](https://github.com/RiDDiX/home-assistant-matter-hub/discussions/560)): the notes now say who is affected, add-on users first. The new FAQ section [Do I need a login?](./faq.md#do-i-need-a-login) lists when a login is needed and what happens when a Home Assistant backup is restored.
