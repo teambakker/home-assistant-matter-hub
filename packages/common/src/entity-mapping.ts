@@ -1042,7 +1042,7 @@ export const matterDeviceTypeControllerSupport: Record<
     smartthings: "yes",
   },
   occupancy_sensor: {
-    apple: "partial",
+    apple: "yes",
     google: "yes",
     alexa: "yes",
     aqara: "yes",
@@ -1111,7 +1111,7 @@ export const matterDeviceTypeControllerSupport: Record<
     note: "Matter 1.4 Water Heater (0x050F) with WaterHeaterManagement Boost/CancelBoost. Aqara and SmartThings list it.",
   },
   generic_switch: {
-    apple: "partial",
+    apple: "yes",
     google: "no",
     alexa: "yes",
     aqara: "yes",
