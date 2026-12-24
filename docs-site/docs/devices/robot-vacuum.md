@@ -306,7 +306,7 @@ Only enable it if your vacuum accepts a fan speed change mid-clean. The option o
 
 ## Mop Intensity (Apple Home Intensity Options)
 
-When your vacuum supports mop-only cleaning, HAMH adds water-intensity modes under the Mop cleaning type. A combined-only device instead gets `Vacuum & Mop Low`, `Vacuum & Mop Medium` and `Vacuum & Mop High`, tagged for both vacuuming and mopping.
+When your vacuum supports mop-only cleaning, HAMH adds water-intensity modes under the Mop cleaning type. If it can also vacuum and mop at once, it gets [Vacuum & Mop levels](#vacuum--mop-levels) too. A combined-only device instead gets `Vacuum & Mop Low`, `Vacuum & Mop Medium` and `Vacuum & Mop High`, tagged for both vacuuming and mopping.
 
 ### Auto-Detection
 
@@ -332,9 +332,23 @@ With HAMH's default mop tags, Apple Home uses the same **Quiet / Automatic / Max
 **Mop intensity requires a cleaning mode entity.** Without a cleaning mode entity configured, HAMH cannot determine when the vacuum is in Mop mode, and mop intensity options will not appear in Apple Home. See [Creating a Cleaning Mode Helper](#creating-a-cleaning-mode-helper-roborock--others) above if your integration doesn't provide one natively.
 :::
 
-### Matter Spec Limitation: Vacuum & Mop Mode
+### Vacuum & Mop Levels
 
-The Matter spec only allows a single `currentMode` value. When in "Vacuum & Mop" mode, HAMH cannot express both fan speed AND mop intensity simultaneously. For combined-only devices, HAMH reports the water-intensity variant (modes 50-52) while running in combined mode. Devices that also support mop-only keep the base combined mode without an intensity tag. If the cleaning select was unavailable at registration, commands still resolve against its actual live options: a requested Mop option falls back to the combined option when mop-only is unsupported.
+The Matter spec only allows a single `currentMode` value, so fan speed and mop intensity cannot be picked separately under Vacuum & Mop. Instead, a vacuum with both a Vacuum & Mop and a Mop option gets three levels that set the two together:
+
+| Mode | Name | Sets |
+|------|------|------|
+| 5 | Vacuum & Mop Quiet | The fan speed and the mop intensity behind Quiet |
+| 6 | Vacuum & Mop Auto | The fan speed and the mop intensity behind Automatic |
+| 7 | Vacuum & Mop Max | The fan speed and the mop intensity behind Max |
+
+A level uses the same fan speed and mop intensity as the Vacuum and Mop choices with the same label, a Custom Tag Mapping included. It is only reported as the current mode while both settings match it. With any other combination HAMH reports plain Vacuum & Mop.
+
+- Without a mop intensity entity, or without a matching fan speed, a level sets and reports only the setting that is there.
+- If the mop intensity entity is unavailable when you pick a level, only the cleaning type and the fan speed are sent. Dreame hides that entity outside its cleaning type, so pick the level again once the vacuum is in Vacuum & Mop.
+- If the cleaning mode entity is missing or unavailable, the level is refused and nothing is sent.
+
+Combined-only devices keep their water-intensity variant (modes 50-52), which does not change the fan speed. If the cleaning select was unavailable at registration, commands still resolve against its actual live options: a requested Mop option falls back to the combined option when mop-only is unsupported.
 
 ---
 

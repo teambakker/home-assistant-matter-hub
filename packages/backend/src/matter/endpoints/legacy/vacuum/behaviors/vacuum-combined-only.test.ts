@@ -157,7 +157,7 @@ describe("combined-only cleaning modes", () => {
     const { agent, entity } = fixture(options, "vac_and_mop");
     expect(
       createCleanModeConfig(fan, water, options).getCurrentMode(entity, agent),
-    ).toBe(1);
+    ).toBe(7);
   });
   it.each([
     ["mop", ["vacuum"]],
