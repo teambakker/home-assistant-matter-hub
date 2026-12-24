@@ -763,15 +763,14 @@ function levelSelectSetting(
   const sameLevel = options?.filter((o) =>
     patterns.some((p) => p.tag === tag && p.pattern.test(o)),
   );
-  // "custom_water_flow" contains "low" but is no level.
-  const named = options?.filter((o) => !/^custom/i.test(o));
-  // By position when no name fits, "off" is no level on either side.
-  const isLevel = (o: string) => o.toLowerCase() !== "off";
+  // "off" and "custom_water_flow", which contains "low", are no levels.
+  const isLevel = (o: string) => !/^(off$|custom)/i.test(o);
+  const usable = options?.filter(isLevel);
   const value =
     exact ??
     matchTaggedOption(name, sameLevel, tag, patterns) ??
-    matchTaggedOption(name, named, tag, patterns) ??
-    options?.filter(isLevel)[list.filter(isLevel).indexOf(name)];
+    matchTaggedOption(name, usable, tag, patterns) ??
+    usable?.[list.filter(isLevel).indexOf(name)];
   const skip = missing || offline || (unavailable && !options);
   return { value, current: state, select, skip };
 }

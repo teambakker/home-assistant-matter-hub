@@ -201,11 +201,23 @@ describe("Vacuum & Mop levels", () => {
       ]);
     });
 
-    it("does not take a custom option for a level", () => {
+    it.each([
+      [5, ["off", "slight", "medium", "high", "custom_water_flow"], "slight"],
+      [5, ["off", "1", "2", "3", "custom_water_flow"], "1"],
+      [7, ["off", "1", "2", "3", "custom_water_flow"], "3"],
+      [6, ["custom", "1", "2", "3"], "2"],
+    ])("does not take a custom option for mode %s in %s", (mode, options, option) => {
       const { agent, states } = fixture({ clean: "vacuum" });
-      const options = ["off", "slight", "medium", "high", "custom_water_flow"];
       states[WATER] = { state: "off", attributes: { options } };
-      expect(config.setCleanMode(5, agent)).toEqual(select(WATER, "slight"));
+      expect(config.setCleanMode(mode, agent)).toEqual(select(WATER, option));
+    });
+
+    it("sends nothing when only a custom option is left for the level", () => {
+      const { agent, sent, states } = fixture({ clean: "vacuum" });
+      const options = ["off", "1", "2", "custom"];
+      states[WATER] = { state: "off", attributes: { options } };
+      expect(config.setCleanMode(7, agent)).toBe(false);
+      expect(sent).toEqual([]);
     });
 
     it.each([
