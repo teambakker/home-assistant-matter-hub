@@ -25,12 +25,17 @@ const logger = Logger.get("VacuumRvcCleanModeServer");
 //     in the main mode selector.
 //   • Fan-speed modes that share the Vacuum tag but add Quiet / Max
 //     appear in the "extra features" panel.
+//   • Vacuum & Mop levels carry both tags plus Quiet / Auto / Max. Each one
+//     stands for a fan speed and a mop intensity.
 // ---------------------------------------------------------------------------
 
 const MODE_VACUUM = 0;
 const MODE_VACUUM_AND_MOP = 1;
 const MODE_MOP = 2;
 const MODE_VACUUM_THEN_MOP = 3;
+
+/** Base mode value for the Vacuum & Mop levels (4 is the placeholder mode) */
+const VACUUM_MOP_LEVEL_MODE_BASE = 5;
 
 /** Base mode value for dynamically generated fan speed modes */
 const FAN_SPEED_MODE_BASE = 10;
@@ -40,6 +45,11 @@ const MOP_INTENSITY_MODE_BASE = 50;
 
 /** Fan speed ids must stay below the mop intensity ids */
 const MAX_FAN_SPEED_MODES = MOP_INTENSITY_MODE_BASE - FAN_SPEED_MODE_BASE;
+
+/** Check if a mode value represents a Vacuum & Mop level */
+function isVacuumMopLevelMode(mode: number): boolean {
+  return mode >= VACUUM_MOP_LEVEL_MODE_BASE && mode < FAN_SPEED_MODE_BASE;
+}
 
 /** Check if a mode value represents a fan speed mode */
 function isFanSpeedMode(mode: number): boolean {
@@ -142,6 +152,23 @@ export function buildSupportedModes(
       ),
     );
   }
+
+  modes.push(
+    ...buildVacuumMopLevels(
+      cleanTypes,
+      fanSpeedList,
+      mopIntensityList,
+      customFanSpeedTags,
+    ).map(({ label, mode, tag }) => ({
+      label,
+      mode,
+      modeTags: [
+        { value: RvcCleanMode.ModeTag.Vacuum },
+        { value: RvcCleanMode.ModeTag.Mop },
+        { value: tag },
+      ],
+    })),
+  );
 
   // VacuumThenMop only when the entity actually supports it
   if (cleanTypes.has(CleanType.MoppingAfterSweeping)) {
@@ -354,6 +381,51 @@ function buildMopIntensityModes(
       modeTags,
     };
   });
+}
+
+interface VacuumMopLevel {
+  mode: number;
+  label: string;
+  tag: number;
+  fanSpeed?: string;
+  mopIntensity?: string;
+}
+
+// Matter has one current mode, so Vacuum & Mop cannot show a fan speed and a
+// mop intensity side by side. A level pairs the two that carry the same tag.
+function buildVacuumMopLevels(
+  cleanTypes: Set<CleanType>,
+  fanSpeedList: string[] = [],
+  mopIntensityList: string[] = [],
+  customFanSpeedTags?: Record<string, number>,
+): VacuumMopLevel[] {
+  // A combined-only vacuum has its mop intensities under Vacuum & Mop already.
+  if (
+    !cleanTypes.has(CleanType.SweepingAndMopping) ||
+    !cleanTypes.has(CleanType.Mopping)
+  ) {
+    return [];
+  }
+  const fanModes = buildFanSpeedModes(
+    fanSpeedList.slice(0, MAX_FAN_SPEED_MODES),
+    customFanSpeedTags,
+  );
+  const { Quiet, Auto, Max } = RvcCleanMode.ModeTag;
+  return [
+    { name: "Quiet", tag: Quiet },
+    { name: "Auto", tag: Auto },
+    { name: "Max", tag: Max },
+  ]
+    .map(({ name, tag }, index) => ({
+      mode: VACUUM_MOP_LEVEL_MODE_BASE + index,
+      label: `Vacuum & Mop ${name}`,
+      tag,
+      fanSpeed: fanSpeedList.find((_, i) =>
+        fanModes[i]?.modeTags.some((t) => t.value === tag),
+      ),
+      mopIntensity: mopIntensityList.find((n) => getMopIntensityTag(n) === tag),
+    }))
+    .filter((l) => l.fanSpeed !== undefined || l.mopIntensity !== undefined);
 }
 
 function mopIntensityToModeId(
@@ -660,6 +732,38 @@ function intensitySelectAction(
   };
 }
 
+interface LevelSetting {
+  /** What the level sets, undefined when the select has no option for it */
+  value?: string;
+  /** What Home Assistant shows now */
+  current?: string;
+  /** The select to set, without one it is the fan speed of the vacuum */
+  select?: string;
+  unavailable?: boolean;
+}
+
+function levelSelectSetting(
+  agent: Agent,
+  select: string,
+  name: string,
+  list: string[],
+  tag: number,
+  patterns: Array<{ pattern: RegExp; tag: number }>,
+): LevelSetting {
+  const { state, options, unavailable } = readSelectEntity(select, agent);
+  // Names of this level come first: "custom_water_flow" also contains "low".
+  const sameLevel = options?.filter((o) =>
+    patterns.some((p) => p.tag === tag && p.pattern.test(o)),
+  );
+  // By position when no name fits, "off" is no level on either side.
+  const isLevel = (o: string) => o.toLowerCase() !== "off";
+  const value =
+    matchTaggedOption(name, sameLevel, tag, patterns) ??
+    matchTaggedOption(name, options, tag, patterns) ??
+    options?.filter(isLevel)[list.filter(isLevel).indexOf(name)];
+  return { value, current: state, select, unavailable };
+}
+
 // ---------------------------------------------------------------------------
 // Config factory
 // ---------------------------------------------------------------------------
@@ -672,6 +776,98 @@ export function createCleanModeConfig(
 ) {
   const hasCleanTypes = !!cleaningModeOptions && cleaningModeOptions.length > 0;
   const registered = resolveCleanTypes(cleaningModeOptions);
+  const levels = buildVacuumMopLevels(
+    registered,
+    fanSpeedList,
+    mopIntensityList,
+    customFanSpeedTags,
+  );
+
+  // Setting and reporting a level both go through here, so a level is only
+  // reported while the vacuum has exactly what the level would send.
+  const levelSettings = (
+    level: VacuumMopLevel,
+    agent: Agent,
+    currentFanSpeed?: string,
+  ): LevelSetting[] => {
+    const mapping = agent.get(HomeAssistantEntityBehavior).state.mapping;
+    const settings: LevelSetting[] = [];
+    if (level.fanSpeed !== undefined) {
+      settings.push(
+        mapping?.suctionLevelEntity
+          ? levelSelectSetting(
+              agent,
+              mapping.suctionLevelEntity,
+              level.fanSpeed,
+              fanSpeedList ?? [],
+              level.tag,
+              FAN_TAG_PATTERNS,
+            )
+          : { value: level.fanSpeed, current: currentFanSpeed },
+      );
+    }
+    if (level.mopIntensity !== undefined && mapping?.mopIntensityEntity) {
+      settings.push(
+        levelSelectSetting(
+          agent,
+          mapping.mopIntensityEntity,
+          level.mopIntensity,
+          mopIntensityList ?? [],
+          level.tag,
+          MOP_TAG_PATTERNS,
+        ),
+      );
+    }
+    return settings;
+  };
+
+  const setVacuumMopLevel = (level: VacuumMopLevel, agent: Agent) => {
+    const homeAssistant = agent.get(HomeAssistantEntityBehavior);
+    const settings = levelSettings(level, agent);
+    const unmatched = settings.find((s) => !s.unavailable && !s.value);
+    if (unmatched) {
+      logger.warn(`No option for ${level.label} in ${unmatched.select}`);
+      return false;
+    }
+    const cleaningModeEntity = getCleaningModeSelectEntity(agent);
+    if (readSelectEntity(cleaningModeEntity, agent).unavailable) {
+      logger.warn(`No ${level.label} sent, the select is unavailable`);
+      return false;
+    }
+    const cleanAction = buildCleaningModeAction(
+      CleanType.SweepingAndMopping,
+      agent,
+    );
+    if (!cleanAction) return false;
+
+    const available = settings.filter((s) => !s.unavailable);
+    logger.info(
+      `Setting ${level.label}: ${available.map((s) => `${s.select ?? "fan_speed"}=${s.value}`).join(", ")}`,
+    );
+    const actions = [
+      cleanAction,
+      ...available.map(({ select, value = "" }) =>
+        select
+          ? {
+              action: "select.select_option",
+              data: { option: value },
+              target: select,
+            }
+          : {
+              action: "vacuum.set_fan_speed",
+              data: { fan_speed: value },
+              target: homeAssistant.entityId,
+            },
+      ),
+    ];
+    // Dreame hides the mop select outside its cleaning type. HA cannot confirm
+    // the level then, so return nothing and the base does not hold it.
+    const confirmable = available.length === settings.length;
+    const last = confirmable ? actions.pop() : undefined;
+    for (const action of actions) homeAssistant.callAction(action);
+    return last;
+  };
+
   return {
     getCurrentMode: (
       entity: { attributes: unknown },
@@ -739,6 +935,25 @@ export function createCleanModeConfig(
         }
       }
 
+      if (cleanType === CleanType.SweepingAndMopping) {
+        const level = levels.find((l) => {
+          const settings = levelSettings(
+            l,
+            agent,
+            attributes.fan_speed as string | undefined,
+          );
+          return (
+            settings.length > 0 &&
+            settings.every(
+              ({ value, current }) =>
+                value !== undefined &&
+                value.toLowerCase() === current?.toLowerCase(),
+            )
+          );
+        });
+        if (level) return level.mode;
+      }
+
       // Mop intensity: when mopping, check mop intensity entity
       if (
         cleanType === mopIntensityCleanType(registered) &&
@@ -792,6 +1007,11 @@ export function createCleanModeConfig(
           `mopIntensityList=${JSON.stringify(mopIntensityList ?? [])}, ` +
           `customTags=${JSON.stringify(customFanSpeedTags ?? {})}`,
       );
+
+      if (isVacuumMopLevelMode(mode)) {
+        const level = levels.find((l) => l.mode === mode);
+        return level ? setVacuumMopLevel(level, agent) : false;
+      }
 
       // Mop-intensity modes: switch to mopping first, then set intensity
       if (

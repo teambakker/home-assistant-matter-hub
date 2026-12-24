@@ -318,6 +318,75 @@ describe("vacuum clean mode bring-up", () => {
     expect(current).toBe(plain);
   });
 
+  it("sends clean type, suction and water for a Vacuum & Mop level", async () => {
+    states[CLEAN] = {
+      state: "vacuum",
+      attributes: { options: ["vacuum", "vac_and_mop", "mop"] },
+    };
+    states[MOP] = {
+      state: "off",
+      attributes: { options: ["off", "mild", "standard", "intense"] },
+    };
+    const endpoint = await mount(
+      vacuumType(
+        ["vacuum", "vac_and_mop", "mop"],
+        { fan_speed_list: ["quiet", "balanced", "max_plus"] },
+        { cleaningModeEntity: CLEAN, mopIntensityEntity: MOP },
+      ),
+    );
+    expect(cleanMode(endpoint).supported).toEqual(
+      expect.arrayContaining([5, 6, 7]),
+    );
+
+    const reply = await endpoint.act((agent) =>
+      // biome-ignore lint/suspicious/noExplicitAny: drive the controller command
+      (agent as any).rvcCleanMode.changeToMode({ newMode: 6 }),
+    );
+    expect(reply.status).toBe(ModeBase.ModeChangeStatus.Success);
+    expect(calls.map((c) => [c.action, c.data])).toEqual([
+      ["select.select_option", { option: "vac_and_mop" }],
+      ["vacuum.set_fan_speed", { fan_speed: "balanced" }],
+      ["select.select_option", { option: "standard" }],
+    ]);
+
+    // Held while Home Assistant catches up one setting at a time
+    const fan_speed_list = ["quiet", "balanced", "max_plus"];
+    states[CLEAN].state = "vac_and_mop";
+    await haState(endpoint, { fan_speed_list, fan_speed: "quiet" });
+    expect(cleanMode(endpoint).current).toBe(6);
+    states[MOP].state = "standard";
+    await haState(endpoint, { fan_speed_list, fan_speed: "balanced" });
+    expect(cleanMode(endpoint).current).toBe(6);
+    // Confirmed, so the next change shows at once
+    await haState(endpoint, { fan_speed_list, fan_speed: "quiet" });
+    expect(cleanMode(endpoint).current).toBe(1);
+  });
+
+  it("does not hold a Vacuum & Mop level while the mop select is unavailable", async () => {
+    states[CLEAN] = {
+      state: "vacuum",
+      attributes: { options: ["vacuum", "vac_and_mop", "mop"] },
+    };
+    states[MOP] = { state: "unavailable", attributes: {} };
+    const fan_speed_list = ["quiet", "balanced", "max_plus"];
+    const endpoint = await mount(
+      vacuumType(
+        ["vacuum", "vac_and_mop", "mop"],
+        { fan_speed_list, fan_speed: "quiet" },
+        { cleaningModeEntity: CLEAN, mopIntensityEntity: MOP },
+      ),
+    );
+    await endpoint.act((agent) =>
+      // biome-ignore lint/suspicious/noExplicitAny: drive the controller command
+      (agent as any).rvcCleanMode.changeToMode({ newMode: 6 }),
+    );
+    expect(calls).toHaveLength(2);
+
+    states[CLEAN].state = "vac_and_mop";
+    await haState(endpoint, { fan_speed_list, fan_speed: "balanced" });
+    expect(cleanMode(endpoint).current).toBe(1);
+  });
+
   it("does not hold a mode change that sent nothing", async () => {
     const endpoint = await mount(vacuumType([], {}, {}));
     expect(cleanMode(endpoint).current).toBe(12);
