@@ -655,6 +655,8 @@ function readSelectEntity(
   state?: string;
   options?: string[];
   unavailable?: boolean;
+  /** Unavailable in HA, while an unknown select can still be set */
+  offline?: boolean;
   missing?: boolean;
 } {
   const stateProvider = agent.env.get(EntityStateProvider);
@@ -668,6 +670,7 @@ function readSelectEntity(
     state: unavailable ? undefined : state,
     options: options?.length ? options : undefined,
     unavailable,
+    offline: state?.toLowerCase() === "unavailable",
   };
 }
 
@@ -739,7 +742,8 @@ interface LevelSetting {
   current?: string;
   /** The select to set, without one it is the fan speed of the vacuum */
   select?: string;
-  unavailable?: boolean;
+  /** The select cannot be set now */
+  skip?: boolean;
 }
 
 function levelSelectSetting(
@@ -750,18 +754,26 @@ function levelSelectSetting(
   tag: number,
   patterns: Array<{ pattern: RegExp; tag: number }>,
 ): LevelSetting {
-  const { state, options, unavailable } = readSelectEntity(select, agent);
-  // Names of this level come first: "custom_water_flow" also contains "low".
+  const { state, options, unavailable, offline, missing } = readSelectEntity(
+    select,
+    agent,
+  );
+  const exact = options?.find((o) => o.toLowerCase() === name.toLowerCase());
+  // Full names of this level win over partial ones: "slight" contains "light".
   const sameLevel = options?.filter((o) =>
     patterns.some((p) => p.tag === tag && p.pattern.test(o)),
   );
+  // "custom_water_flow" contains "low" but is no level.
+  const named = options?.filter((o) => !/^custom/i.test(o));
   // By position when no name fits, "off" is no level on either side.
   const isLevel = (o: string) => o.toLowerCase() !== "off";
   const value =
+    exact ??
     matchTaggedOption(name, sameLevel, tag, patterns) ??
-    matchTaggedOption(name, options, tag, patterns) ??
+    matchTaggedOption(name, named, tag, patterns) ??
     options?.filter(isLevel)[list.filter(isLevel).indexOf(name)];
-  return { value, current: state, select, unavailable };
+  const skip = missing || offline || (unavailable && !options);
+  return { value, current: state, select, skip };
 }
 
 // ---------------------------------------------------------------------------
@@ -824,13 +836,13 @@ export function createCleanModeConfig(
   const setVacuumMopLevel = (level: VacuumMopLevel, agent: Agent) => {
     const homeAssistant = agent.get(HomeAssistantEntityBehavior);
     const settings = levelSettings(level, agent);
-    const unmatched = settings.find((s) => !s.unavailable && !s.value);
+    const unmatched = settings.find((s) => !s.skip && !s.value);
     if (unmatched) {
       logger.warn(`No option for ${level.label} in ${unmatched.select}`);
       return false;
     }
     const cleaningModeEntity = getCleaningModeSelectEntity(agent);
-    if (readSelectEntity(cleaningModeEntity, agent).unavailable) {
+    if (readSelectEntity(cleaningModeEntity, agent).offline) {
       logger.warn(`No ${level.label} sent, the select is unavailable`);
       return false;
     }
@@ -840,7 +852,7 @@ export function createCleanModeConfig(
     );
     if (!cleanAction) return false;
 
-    const available = settings.filter((s) => !s.unavailable);
+    const available = settings.filter((s) => !s.skip);
     logger.info(
       `Setting ${level.label}: ${available.map((s) => `${s.select ?? "fan_speed"}=${s.value}`).join(", ")}`,
     );

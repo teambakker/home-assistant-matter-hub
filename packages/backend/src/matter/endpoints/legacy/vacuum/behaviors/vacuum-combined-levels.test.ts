@@ -137,6 +137,30 @@ describe("Vacuum & Mop levels", () => {
     ]);
   });
 
+  it("follows custom fan speed tags with a mapped suction select", () => {
+    const { Auto } = RvcCleanMode.ModeTag;
+    // Both names say something else by themselves
+    for (const name of ["max", "custom"]) {
+      const speeds = ["quiet", name, "balanced"];
+      const custom = createCleanModeConfig(speeds, water, cleanOptions, {
+        [name]: Auto,
+      });
+      const picked = fixture({ clean: "vacuum", suctionOptions: speeds });
+      const last = custom.setCleanMode(6, picked.agent);
+      expect([...picked.sent, last]).toEqual([
+        select(CLEAN, "vac_and_mop"),
+        select(SUCTION, name),
+        select(WATER, "standard"),
+      ]);
+      const shown = fixture({
+        speed: name,
+        water: "standard",
+        suctionOptions: speeds,
+      });
+      expect(custom.getCurrentMode(shown.entity, shown.agent)).toBe(6);
+    }
+  });
+
   describe("picking a level", () => {
     it.each([
       [5, "quiet", "mild"],
@@ -162,12 +186,38 @@ describe("Vacuum & Mop levels", () => {
       ]);
     });
 
+    it("sets selects that have no value yet", () => {
+      const { agent, sent } = fixture({
+        clean: "unknown",
+        speed: "unknown",
+        water: "unknown",
+        suctionOptions: fan,
+      });
+      const last = config.setCleanMode(6, agent);
+      expect([...sent, last]).toEqual([
+        select(CLEAN, "vac_and_mop"),
+        select(SUCTION, "balanced"),
+        select(WATER, "standard"),
+      ]);
+    });
+
+    it("does not take a custom option for a level", () => {
+      const { agent, states } = fixture({ clean: "vacuum" });
+      const options = ["off", "slight", "medium", "high", "custom_water_flow"];
+      states[WATER] = { state: "off", attributes: { options } };
+      expect(config.setCleanMode(5, agent)).toEqual(select(WATER, "slight"));
+    });
+
     it.each([
-      ["and lists no options", {}],
-      ["but still lists its options", { options: waterOptions }],
-    ])("skips a water select that is unavailable %s", (_name, attributes) => {
+      ["missing", undefined],
+      ["unavailable", { state: "unavailable", attributes: {} }],
+      [
+        "unavailable but still lists its options",
+        { state: "unavailable", attributes: { options: waterOptions } },
+      ],
+    ])("skips a water select that is %s", (_name, state) => {
       const { agent, sent, states } = fixture({ clean: "vacuum" });
-      states[WATER] = { state: "unavailable", attributes };
+      states[WATER] = state;
       // Nothing returned: the level cannot be confirmed, so it is not held.
       expect(config.setCleanMode(6, agent)).toBeUndefined();
       expect(sent).toEqual([

@@ -342,10 +342,10 @@ The Matter spec only allows a single `currentMode` value, so fan speed and mop i
 | 6 | Vacuum & Mop Auto | The fan speed and the mop intensity behind Automatic |
 | 7 | Vacuum & Mop Max | The fan speed and the mop intensity behind Max |
 
-Quiet, Automatic and Max pick the fan speed the same way as under Vacuum, a Custom Tag Mapping included, and the mop intensity by its name. A level is only reported as the current mode while the vacuum has exactly the settings that level sends. With any other combination HAMH reports plain Vacuum & Mop. Picking plain Vacuum & Mop can also show a level afterwards, when the settings happen to match one.
+Quiet, Automatic and Max pick the fan speed the same way as under Vacuum, a Custom Tag Mapping included, and the mop intensity by its name, or by its position when no name fits. A level is only reported as the current mode while the vacuum has exactly the settings that level sends. With any other combination HAMH reports plain Vacuum & Mop. Picking plain Vacuum & Mop can also show a level afterwards, when the settings happen to match one.
 
 - Without a mop intensity entity, or without a matching fan speed, a level sets and reports only the setting that is there.
-- If the mop intensity entity is unavailable when you pick a level, only the cleaning type and the fan speed are sent. Dreame hides that entity outside its cleaning type, so pick the level again once the vacuum is in Vacuum & Mop.
+- If the mop intensity entity is missing or unavailable when you pick a level, only the cleaning type and the fan speed are sent. A suction level entity is skipped the same way. Dreame hides that entity outside its cleaning type, so pick the level again once the vacuum is in Vacuum & Mop.
 - If the cleaning mode entity is missing or unavailable, the level is refused and nothing is sent.
 - The cleaning type, the fan speed and the mop intensity are three separate calls, sent in that order without waiting for each other.
 
