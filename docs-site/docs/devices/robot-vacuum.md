@@ -342,14 +342,14 @@ The Matter spec only allows a single `currentMode` value, so fan speed and mop i
 | 6 | Vacuum & Mop Auto | The fan speed and the mop intensity behind Automatic |
 | 7 | Vacuum & Mop Max | The fan speed and the mop intensity behind Max |
 
-Quiet, Automatic and Max pick the fan speed the same way as under Vacuum, a Custom Tag Mapping included, and the mop intensity by its name, or by its position when no name fits. A level is only reported as the current mode while the vacuum has exactly the settings that level sends. With any other combination HAMH reports plain Vacuum & Mop. Picking plain Vacuum & Mop can also show a level afterwards, when the settings happen to match one.
+Quiet, Automatic and Max stand for the same fan speeds as under Vacuum, a Custom Tag Mapping included. A mapped suction level or mop intensity entity is matched by name, or by position when no name fits. A level is reported as the current mode while the vacuum has exactly the settings that level sends. With any other combination HAMH reports plain Vacuum & Mop. While the cleaning mode entity is unavailable, the last mode stays. Picking plain Vacuum & Mop can also show a level afterwards, when the settings happen to match one.
 
 - Without a mop intensity entity, or without a matching fan speed, a level sets and reports only the setting that is there.
-- If the mop intensity entity is missing or unavailable when you pick a level, only the cleaning type and the fan speed are sent. A suction level entity is skipped the same way. Dreame hides that entity outside its cleaning type, so pick the level again once the vacuum is in Vacuum & Mop.
+- If the mop intensity entity is missing or unavailable when you pick a level, only the cleaning type and the fan speed are sent. Dreame hides that entity outside its cleaning type, so pick the level again once the vacuum is in Vacuum & Mop. A missing or unavailable suction level entity is skipped the same way.
 - If the cleaning mode entity is missing or unavailable, the level is refused and nothing is sent.
 - The cleaning type, the fan speed and the mop intensity are three separate calls, sent in that order without waiting for each other.
 
-Combined-only devices get no such levels and keep their water-intensity variant (modes 50-52), which does not change the fan speed. If the cleaning select was unavailable at registration, commands still resolve against its actual live options: a requested Mop option falls back to the combined option when mop-only is unsupported.
+Combined-only devices get no such levels, unless the cleaning mode entity had no options yet when HAMH created the vacuum. They keep their water-intensity variant (modes 50-52), which does not change the fan speed. If the cleaning select was unavailable at registration, commands still resolve against its actual live options: a requested Mop option falls back to the combined option when mop-only is unsupported.
 
 ---
 
