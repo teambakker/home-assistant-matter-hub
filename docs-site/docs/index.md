@@ -783,7 +783,17 @@ Home, ...) are not placed in the same network segment. Please make sure to revie
 <details>
 <summary><strong>🧪 Alpha (v2.3.0-alpha.x)</strong></summary>
 
-**Alpha is currently level with Stable (v2.2.0).** All alpha work up to v2.2.0-alpha.1055 has been promoted into v2.2.0. New alpha work continues as v2.3.0-alpha.x and will appear here as development progresses.
+**v2.3.0-alpha.1058:**
+- **German web UI** ([#601](https://github.com/RiDDiX/home-assistant-matter-hub/pull/601), thanks [@NoRi2909](https://github.com/NoRi2909)): the texts now use the same terms as Home Assistant, such as Entität, Kopplung and Protokolle. Single counts read "1 Gerät" instead of "1 Geräte".
+- **Translated labels**: the linked sensor chips, the IPv4 state and the button that formats the JSON editor were always English. They now follow the language, so far in German.
+
+**v2.3.0-alpha.1057:**
+- **Lock events** ([#586](https://github.com/RiDDiX/home-assistant-matter-hub/discussions/586)): a lock that comes back from unavailable in a different state now reports the change to controllers. Before, no event went out. Controllers also get events for a refused or failed lock command, a jammed lock, and users or PINs a controller changes. See [Lock](https://riddix.github.io/home-assistant-matter-hub/devices/lock).
+- **Remote unlock with a PIN**: on a lock that programs a keypad slot, every enabled PIN now counts. Before, only the PIN of user 1 did, so without that one the lock could be unlocked without a PIN. If your lock now asks for a PIN, check the Lock Credentials page.
+- **Smoke and CO alarms**: alarms, a low battery, a fault and the all clear now also go out as Matter events. While Home Assistant has no reading, the last state stays. Before, an outage looked like an all clear.
+- **Buttons**: a double or triple press now sends an event for every single press, not only the total at the end.
+- **EV chargers**: more status texts are understood, such as `available`, `unplugged`, `no_ev_connected`, `suspended` and `plugged_in`. See [Mapping Blueprints](https://riddix.github.io/home-assistant-matter-hub/guides/mapping-blueprints).
+- **Plugins**: `thermostat`, `window_covering`, `occupancy_sensor` and `generic_switch` devices now report their state. Before, they were missing their main cluster. A plugin `door_lock` also sends lock events. See [Plugin System](https://riddix.github.io/home-assistant-matter-hub/guides/plugin-system).
 
 </details>
 
