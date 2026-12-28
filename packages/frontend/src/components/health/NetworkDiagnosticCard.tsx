@@ -115,7 +115,7 @@ export function NetworkDiagnosticCard() {
             )}
             {warnCount > 0 && (
               <Chip
-                label={`${warnCount} ${t("health.checksWarning")}`}
+                label={`${warnCount} ${t("health.checksWarning", { count: warnCount })}`}
                 color="warning"
                 size="small"
                 variant="outlined"
@@ -139,7 +139,7 @@ export function NetworkDiagnosticCard() {
               variant="outlined"
             />
             <Chip
-              label={`IPv4: ${data.matterConfig.ipv4Enabled ? "on" : "off"}`}
+              label={`IPv4: ${t(data.matterConfig.ipv4Enabled ? "health.on" : "health.off")}`}
               size="small"
               variant="outlined"
             />
