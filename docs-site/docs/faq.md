@@ -76,6 +76,16 @@ If a bridge keeps failing:
 3. Verify all entities in the bridge are valid
 4. Try factory resetting the bridge
 
+## What happens to my devices when Home Assistant restarts?
+
+They stay in your controller and keep their last state while Home Assistant is down. Once it runs again, entities whose integration is still loading (for example Zigbee2MQTT) show as unreachable until it reports, lights as off.
+
+- An entity that exists in Home Assistant is never removed for being unavailable, no matter how long that lasts.
+- An entity that is completely gone from Home Assistant is removed only after 5 minutes. The time counts from the moment Home Assistant is running again, not from the start of the restart.
+- Entities without a unique ID (some YAML entities) exist only while their integration is loaded. Give them a unique ID. With one, the bridge feature flag **Stable Device Identity** also keeps their number if they do get removed.
+
+You can also start Matter Hub later than Home Assistant, for example with an automation. Your devices show as offline until it runs.
+
 ## How do I use the Bridge Wizard?
 
 1. Go to the Bridges page
@@ -279,7 +289,7 @@ Since v2.0.27, HAMH has native Valetudo support. Room cleaning uses `mqtt.publis
 
 1. Valetudo firmware with MQTT autodiscovery enabled
 2. Home Assistant MQTT integration configured
-3. Vacuum entity exposes `segments` attribute with room data
+3. A `sensor.*_map_segments` entity on the vacuum's device, or a `segments` attribute on the vacuum, with room data
 4. Server Mode bridge for Apple Home / Alexa
 
 If rooms still don't appear, check the HAMH logs for segment detection messages. See [#205](https://github.com/RiDDiX/home-assistant-matter-hub/issues/205).

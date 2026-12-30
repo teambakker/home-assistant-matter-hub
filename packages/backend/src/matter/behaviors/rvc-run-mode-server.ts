@@ -660,6 +660,7 @@ class RvcRunModeServerBase extends Base {
       const segmentId = sensorAttrs.segment_id ?? sensorAttrs.room_id;
       const roomName = roomState.state;
 
+      let isAmbiguous = false;
       const findArea = (isAllowedArea: (id: number) => boolean) => {
         // Strategy 1: Direct segmentId match (areaId === room_id, e.g. Dreame floor 0).
         if (segmentId != null && isAllowedArea(segmentId)) {
@@ -686,14 +687,23 @@ class RvcRunModeServerBase extends Base {
         // CLEAN_AREA. Exact where the HA area is named differently.
         if (roomName) {
           const name = roomName.toLowerCase();
-          const room = homeAssistant.state.mapping?.cleanAreaRooms?.find(
+          const rooms = (
+            homeAssistant.state.mapping?.cleanAreaRooms ?? []
+          ).filter(
             (r) =>
               isAllowedArea(r.areaId) &&
               r.segmentNames?.some((n) => n.toLowerCase() === name),
           );
+          // Rooms on two floors can share a name. The area named like it is
+          // the one then, without such an area no guess is made.
+          const room =
+            rooms.length > 1
+              ? rooms.find((r) => r.name.toLowerCase() === name)
+              : rooms[0];
           if (room) {
             return room.areaId;
           }
+          isAmbiguous ||= rooms.length > 1;
         }
 
         return null;
@@ -704,7 +714,7 @@ class RvcRunModeServerBase extends Base {
       // Runs only after every segment based match failed on all areas, so an
       // HA area named like another area's vacuum room cannot win over it.
       const findAreaByName = (isAllowedArea: (id: number) => boolean) => {
-        if (!roomName) {
+        if (!roomName || isAmbiguous) {
           return null;
         }
         const name = (
