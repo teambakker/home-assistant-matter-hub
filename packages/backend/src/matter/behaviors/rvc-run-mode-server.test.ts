@@ -510,6 +510,9 @@ describe("updateCurrentRoomFromSensor with CLEAN_AREA rooms", () => {
       room(12, "Lower bath", ["Bathroom"]),
     ];
     expect(currentAreaFor("Bathroom", rooms)).toBeNull();
+    // nor the area that is named like it but holds another room
+    const other = room(13, "Bathroom", ["Laundry"]);
+    expect(currentAreaFor("Bathroom", [...rooms, other])).toBeNull();
   });
 
   it("a segment match on an unselected area beats an HA name match on a selected one", () => {

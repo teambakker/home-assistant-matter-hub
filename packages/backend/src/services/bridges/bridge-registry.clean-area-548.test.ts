@@ -107,7 +107,10 @@ describe("BridgeRegistry CLEAN_AREA segment names", () => {
   }
 
   it("keeps the vacuum room names mapped to each area", async () => {
-    expect((await segmentNames()).names).toEqual([["Kitchen"]]);
+    const { names } = await segmentNames((answer) => {
+      answer.segments = { segments: [{ id: "0_16", name: "Scullery" }] };
+    });
+    expect(names).toEqual([["Scullery"]]);
   });
 
   it("has them without the names saved with the areas", async () => {
@@ -126,8 +129,9 @@ describe("BridgeRegistry CLEAN_AREA segment names", () => {
   });
 
   it("takes the saved names for a non-admin user", async () => {
-    const { names } = await segmentNames(undefined, false);
+    const { names, sent } = await segmentNames(undefined, false);
     expect(names).toEqual([["Galley"]]);
+    expect(sent).not.toContain("vacuum/get_segments");
   });
 
   it("takes the saved names when the answer fails", async () => {
