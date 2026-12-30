@@ -364,6 +364,19 @@ This is the **preferred method** when available, as it works with any vacuum int
 When `CLEAN_AREA` mapping is detected, it takes priority over all vendor-specific room detection methods (Valetudo segments, Roborock `get_maps`, Dreame rooms, etc.). The vendor-specific methods remain as fallback for vacuums without `CLEAN_AREA` support. Since v2.2.0 [custom service areas](#custom-service-areas) win over the `CLEAN_AREA` mapping.
 :::
 
+#### Deleted rooms
+
+Home Assistant keeps an area in the mapping after its rooms were deleted in the app of the robot. Since v2.3.0-alpha.1063, HAMH leaves such an area out when the bridge starts. This needs a token of an admin user and works for the integrations `roborock`, `ecovacs`, `electrolux` and `dreame_vacuum`, and for versions of `roomba_rest980` that report rooms.
+
+The area stays when HAMH cannot be sure:
+- the robot does not report the map of the room, for example because it stands on another floor
+- a room on that map is new or has a new name. Save the area mapping in Home Assistant again, then restart the bridge
+- half of the rooms on that map or more are missing
+- no mapped area would be left
+- the vacuum uses another integration, or its room ids do not name the map (Matter, MQTT, Roborock Q10)
+
+In these cases remove the area in the mapping dialog of Home Assistant. An area whose rooms are back shows up again after a bridge restart.
+
 ### 2. Service Area Cluster (Apple Home)
 
 Apple Home uses the Matter 1.4 **Service Area** cluster for room selection. This is automatically enabled when your vacuum exposes room data (via Clean Area mapping, vendor attributes, or manual configuration). Requires **Server Mode**.
@@ -443,6 +456,8 @@ Since v2.0.25, HAMH **automatically detects Roborock rooms** via the `roborock.g
 
 The startup log will show: `Auto-detected X Roborock rooms`
 
+Since v2.3.0-alpha.1062, HAMH asks again each time the vacuum comes back from unavailable. Rooms that were missing after a Home Assistant restart are added then, and renamed rooms are taken over once the vacuum is docked or idle.
+
 **Cleaning mode:** Since Home Assistant 2026.8 the Roborock integration exposes a `Cleaning mode` select (options like `vacuum`, `mop`, `vac_and_mop`). HAMH detects it when its entity ID contains `cleaning_mode`, otherwise set it as the Cleaning Mode Entity. On older Home Assistant versions, create a helper entity as described in [Creating a Cleaning Mode Helper](#creating-a-cleaning-mode-helper-roborock--others).
 
 :::note
@@ -497,6 +512,8 @@ Since v2.0.27, HAMH has **native Valetudo support**. Valetudo-based vacuums (Dre
 2. Room segments are read from the vacuum entity's `segments` attribute, or from the `sensor.*_map_segments` entity on the same device
 3. Room cleaning commands are sent via `mqtt.publish` to avoid HA entity targeting issues
 4. No manual configuration needed, just add your Valetudo vacuum to a Server Mode bridge
+
+Since v2.3.0-alpha.1062, HAMH keeps watching the `sensor.*_map_segments` entity. Segments that arrive after the start are added at once, renamed or new ones once the vacuum is docked or idle. No bridge restart is needed.
 
 A renamed robot whose entity id no longer starts with `vacuum.valetudo_` needs its Valetudo identifier in the entity mapping. The field shows for every vacuum. Changed in v2.1.1.
 
@@ -668,6 +685,18 @@ operational errors. Controllers decide notification text and delivery.
 1. Check the logs for errors when selecting a room
 2. Check that HAMH has a way to clean rooms on your vacuum: HA area mapping, custom service areas, room buttons, or a Dreame, Roborock, Xiaomi Miot, Ecovacs or Valetudo vacuum that reports its rooms
 3. For Roborock: rooms are triggered via the Roborock cloud, ensure cloud connectivity
+
+### Siri cleans the whole home instead of one room
+
+Reported in [#595](https://github.com/RiDDiX/home-assistant-matter-hub/issues/595) with iOS 27.3: "Vacuum the kitchen" on an iPhone or Apple Watch starts a clean of the whole home, and Siri may say that the request timed out. The log then shows an empty room list:
+
+```
+ServiceArea selectAreas called with: []
+```
+
+In Matter an empty list means all rooms. Siri did not send the room, so HAMH cannot know which one you asked for. Picking the room in the Home app still works, and for one reporter so does the same command on a HomePod.
+
+As a workaround, create a scene for each room in the Home app that starts the vacuum with only that room. Name it like the command, for example "Vacuum the Kitchen".
 
 ### Mop intensity not showing in Apple Home
 
