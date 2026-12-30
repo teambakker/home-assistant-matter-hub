@@ -686,11 +686,19 @@ class RvcRunModeServerBase extends Base {
         // CLEAN_AREA. Exact where the HA area is named differently.
         if (roomName) {
           const name = roomName.toLowerCase();
-          const room = homeAssistant.state.mapping?.cleanAreaRooms?.find(
+          const rooms = (
+            homeAssistant.state.mapping?.cleanAreaRooms ?? []
+          ).filter(
             (r) =>
               isAllowedArea(r.areaId) &&
               r.segmentNames?.some((n) => n.toLowerCase() === name),
           );
+          // Rooms on two floors can share a name. The area named like it is
+          // the one then, without such an area no guess is made.
+          const room =
+            rooms.length > 1
+              ? rooms.find((r) => r.name.toLowerCase() === name)
+              : rooms[0];
           if (room) {
             return room.areaId;
           }
