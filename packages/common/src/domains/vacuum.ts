@@ -123,6 +123,8 @@ export interface CleanAreaRoom {
    * room sensor reports these, not the HA area name.
    */
   segmentNames?: string[];
+  /** Position for the run mode number, set when areas before it were left out */
+  modePosition?: number;
 }
 
 export interface VacuumDeviceAttributes {

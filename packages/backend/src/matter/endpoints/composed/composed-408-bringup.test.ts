@@ -331,6 +331,36 @@ describe("user composed device with out-of-filter sub-entities (#408)", () => {
 });
 
 describe("composed climate and fan", () => {
+  it("carries no battery when the battery mapping is disabled (#427)", async () => {
+    const CLIMATE = "climate.ac";
+    const climate = state(CLIMATE, "cool", "");
+    Object.assign(climate.attributes, {
+      hvac_modes: ["off", "cool", "fan_only"],
+      battery_level: 70,
+    });
+    const registry = new BridgeRegistry(
+      {
+        ...haRegistry(),
+        entities: { [CLIMATE]: { entity_id: CLIMATE, device_id: "dev1" } },
+        states: { [CLIMATE]: climate },
+        // biome-ignore lint/suspicious/noExplicitAny: minimal registry stub
+      } as any,
+      dataProvider(false),
+    );
+    const hasBattery = async (disableBatteryMapping: boolean) => {
+      const endpoint = await ComposedClimateFanEndpoint.create({
+        registry,
+        primaryEntityId: CLIMATE,
+        mapping: { entityId: CLIMATE, disableBatteryMapping },
+      });
+      return [endpoint!, ...endpoint!.parts].some(
+        (e) => "powerSource" in e.type.behaviors,
+      );
+    };
+    expect(await hasBattery(false)).toBe(true);
+    expect(await hasBattery(true)).toBe(false);
+  });
+
   it("goes unreachable when HA removes the climate entity and recovers", async () => {
     const CLIMATE = "climate.ac";
     const climate = state(CLIMATE, "cool", "");
@@ -477,6 +507,50 @@ describe("user composed device battery and room label (#408)", () => {
     );
     expect(primary).toBeDefined();
     expect(primary!.behaviors.has("powerSource")).toBe(false);
+  });
+
+  // Only the battery and the door contact were followed, a power sensor never
+  // reached the primary.
+  it("updates the primary when an entity mapped to it changes", async () => {
+    const POWER = "sensor.power";
+    const CAMERA = "camera.hall";
+    const ha = haRegistryWithBattery();
+    // biome-ignore lint/suspicious/noExplicitAny: minimal registry stub
+    (ha.entities as any)[POWER] = { entity_id: POWER, device_id: "dev1" };
+    ha.states[POWER] = state(POWER, "5", "power", "W");
+    ha.states[CAMERA] = state(CAMERA, "idle", "camera");
+    const grouped = [...composedEntities, { entityId: CAMERA }];
+    const endpoint = await UserComposedEndpoint.create({
+      registry: new BridgeRegistry(ha, dataProvider(true)),
+      primaryEntityId: PRIMARY,
+      mapping: {
+        entityId: PRIMARY,
+        powerEntity: POWER,
+        composedEntities: grouped,
+      },
+      composedEntities: grouped,
+    });
+    expect(endpoint!.mappedEntityIds).toContain(CAMERA);
+    expect(endpoint!.mappedEntityIds).toContain(POWER);
+    await mount(endpoint!);
+    await endpoint!.updateStates(ha.states);
+    await delay(200);
+    const primary = [...endpoint!.parts][0];
+    const changed = vi.fn();
+    primary
+      .eventsOf(HomeAssistantEntityBehavior)
+      .entity$Changed.on(() => changed());
+    await endpoint!.updateStates(ha.states);
+    await delay(200);
+    // a grouped entity is no source of the primary, with or without a type
+    ha.states[ILLUMINANCE] = state(ILLUMINANCE, "50", "illuminance", "lx");
+    ha.states[CAMERA] = state(CAMERA, "streaming", "camera");
+    await endpoint!.updateStates(ha.states);
+    await delay(200);
+    expect(changed).not.toHaveBeenCalled();
+    ha.states[POWER] = state(POWER, "9", "power", "W");
+    await endpoint!.updateStates(ha.states);
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled());
   });
 
   // A smoke alarm without its own battery mounts a wired PowerSource. The
