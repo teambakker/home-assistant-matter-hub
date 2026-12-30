@@ -495,6 +495,23 @@ describe("updateCurrentRoomFromSensor with CLEAN_AREA rooms", () => {
     expect(currentAreaFor("Bathroom", rooms, [12])).toBe(12);
   });
 
+  it("takes the area named like the room when two areas hold that room name", () => {
+    const rooms = [
+      room(11, "Attic bath", ["Bathroom"]),
+      room(12, "Bathroom", ["Bathroom"]),
+    ];
+    expect(currentAreaFor("Bathroom", rooms)).toBe(12);
+    expect(currentAreaFor("Bathroom", rooms, [11, 12])).toBe(12);
+  });
+
+  it("shows no area when nothing tells two rooms of the same name apart", () => {
+    const rooms = [
+      room(11, "Attic bath", ["Bathroom"]),
+      room(12, "Lower bath", ["Bathroom"]),
+    ];
+    expect(currentAreaFor("Bathroom", rooms)).toBeNull();
+  });
+
   it("a segment match on an unselected area beats an HA name match on a selected one", () => {
     const rooms = [room(11, "Office", ["Den"]), room(12, "Study", ["Office"])];
     expect(currentAreaFor("Office", rooms, [11])).toBe(12);
