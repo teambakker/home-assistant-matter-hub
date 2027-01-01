@@ -1,6 +1,14 @@
+import {
+  type CleanAreaRoom,
+  VacuumDeviceFeature,
+} from "@home-assistant-matter-hub/common";
 import { ServiceArea } from "@matter/main/clusters";
 import { ModeBase } from "@matter/main/clusters/mode-base";
 import { describe, expect, it } from "vitest";
+import type { BridgeDataProvider } from "../../services/bridges/bridge-data-provider.js";
+import { BridgeRegistry } from "../../services/bridges/bridge-registry.js";
+import type { HomeAssistantClient } from "../../services/home-assistant/home-assistant-client.js";
+import type { HomeAssistantRegistry } from "../../services/home-assistant/home-assistant-registry.js";
 import { HomeAssistantEntityBehavior } from "./home-assistant-entity-behavior.js";
 import {
   getSession,
@@ -433,7 +441,7 @@ describe("updateCurrentRoomFromSensor with CLEAN_AREA rooms", () => {
 
   function currentAreaFor(
     sensorState: string,
-    cleanAreaRooms: ReturnType<typeof room>[],
+    cleanAreaRooms: CleanAreaRoom[],
     activeAreas: number[] = [],
   ) {
     const endpoint = {};
@@ -502,6 +510,55 @@ describe("updateCurrentRoomFromSensor with CLEAN_AREA rooms", () => {
 
   it("still matches the HA area name without segment names", () => {
     expect(currentAreaFor("Kitchen", [room(11, "Kitchen")])).toBe(11);
+  });
+
+  // MHUB-32: the rooms are built by the registry from what HA really answers,
+  // so a wrong reading of that answer cannot hide behind hand made rooms.
+  it("finds both differently spelled rooms from Home Assistant's answer", async () => {
+    const client = {
+      isAdmin: true,
+      connection: {
+        sendMessagePromise: async (message: { type: string }) =>
+          message.type === "config/entity_registry/get"
+            ? {
+                options: {
+                  vacuum: {
+                    area_mapping: { sam: ["1"], theater: ["2"] },
+                  },
+                },
+              }
+            : {
+                segments: [
+                  { id: "1", name: "Sams Bedroom" },
+                  { id: "2", name: "Theatre Room" },
+                ],
+              },
+      },
+    } as unknown as HomeAssistantClient;
+    const haRegistry = {
+      areas: new Map([
+        ["sam", "Sam\u2019s Bedroom"],
+        ["theater", "Theater Room"],
+      ]),
+      devices: {},
+      entities: {},
+      labels: [],
+      states: {},
+    } as unknown as HomeAssistantRegistry;
+    const dataProvider = {
+      featureFlags: {},
+      filter: { include: [], exclude: [], includeMode: "any" },
+    } as unknown as BridgeDataProvider;
+    const rooms = await new BridgeRegistry(
+      haRegistry,
+      dataProvider,
+      client,
+    ).resolveCleanAreaRooms("vacuum.robo", VacuumDeviceFeature.CLEAN_AREA);
+    const areaOf = (haAreaId: string) =>
+      rooms.find((r) => r.haAreaId === haAreaId)?.areaId;
+
+    expect(currentAreaFor("Sams Bedroom", rooms)).toBe(areaOf("sam"));
+    expect(currentAreaFor("Theatre Room", rooms)).toBe(areaOf("theater"));
   });
 });
 

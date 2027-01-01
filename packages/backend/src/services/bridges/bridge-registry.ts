@@ -821,7 +821,10 @@ export class BridgeRegistry {
       });
 
       const vacuumOptions = entry?.options?.vacuum as
-        | { area_mapping?: Record<string, string[]> }
+        | {
+            area_mapping?: Record<string, string[]>;
+            last_seen_segments?: { id: string; name: string }[] | null;
+          }
         | undefined;
       const areaMapping = vacuumOptions?.area_mapping;
       if (!areaMapping || Object.keys(areaMapping).length === 0) {
@@ -831,32 +834,30 @@ export class BridgeRegistry {
         return [];
       }
 
-      // Fetch the vacuum's current segments to detect stale area_mapping
-      // entries whose segment IDs no longer exist on the device.
-      let validSegmentIds: Set<string> | undefined;
-      const segmentNameById = new Map<string, string>();
+      // The vacuum's own room names, for the current room sensor. HA wraps the
+      // list in "segments". Rooms deleted on the robot are not hidden here.
+      // Start from the names HA saved with the mapping: a robot that is not
+      // ready yet, or a user who is not admin, cannot be asked.
+      const segmentNameById = new Map(
+        (vacuumOptions?.last_seen_segments ?? []).map(
+          ({ id, name }) => [id, name] as const,
+        ),
+      );
       // admin only in HA, a refusal would log an error there per call (#548)
       if (this.client.isAdmin !== false) {
         try {
-          const segmentsResponse = await sendHaMessage<
-            { id: string; name: string; group?: string | null }[]
-          >(this.client.connection, {
+          const { segments } = await sendHaMessage<{
+            segments: { id: string; name: string }[];
+          }>(this.client.connection, {
             type: "vacuum/get_segments",
             entity_id: entityId,
           });
-          if (Array.isArray(segmentsResponse)) {
-            validSegmentIds = new Set(segmentsResponse.map((s) => s.id));
-            for (const segment of segmentsResponse) {
-              segmentNameById.set(segment.id, segment.name);
-            }
-            BridgeRegistry.cleanAreaLogger.debug(
-              `${entityId}: Current vacuum segments: ${[...validSegmentIds].join(", ")}`,
-            );
+          for (const segment of segments) {
+            segmentNameById.set(segment.id, segment.name);
           }
-        } catch {
-          // Older HA versions may not have the vacuum/get_segments endpoint.
-          BridgeRegistry.cleanAreaLogger.debug(
-            `${entityId}: vacuum/get_segments not available, skipping stale entry detection`,
+        } catch (error) {
+          BridgeRegistry.cleanAreaLogger.info(
+            `${entityId}: vacuum/get_segments failed, current room uses the names HA saved: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
           );
         }
       }
@@ -867,17 +868,6 @@ export class BridgeRegistry {
         if (!segments || segments.length === 0) {
           BridgeRegistry.cleanAreaLogger.debug(
             `${entityId}: Skipping HA area ${haAreaId}, no segments mapped`,
-          );
-          continue;
-        }
-        // Skip entries where none of the segment IDs exist on the vacuum.
-        if (
-          validSegmentIds &&
-          !segments.some((sid) => validSegmentIds!.has(sid))
-        ) {
-          const areaName = this.registry.areas.get(haAreaId) ?? haAreaId;
-          BridgeRegistry.cleanAreaLogger.info(
-            `${entityId}: Skipping stale HA area "${areaName}" (${haAreaId}), segments [${segments.join(", ")}] no longer exist on vacuum`,
           );
           continue;
         }
