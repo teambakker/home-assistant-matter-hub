@@ -18,7 +18,8 @@ function sut(isAdmin: boolean | undefined) {
         if (message.type === "config/entity_registry/get") {
           return { options: { vacuum: { area_mapping: { kitchen: ["1"] } } } };
         }
-        return [{ id: "1", name: "Kitchen" }];
+        // the shape HA really sends, not a bare list
+        return { segments: [{ id: "1", name: "Kitchen" }] };
       },
     },
   } as unknown as HomeAssistantClient;
@@ -69,5 +70,58 @@ describe("BridgeRegistry CLEAN_AREA segment names", () => {
       VacuumDeviceFeature.CLEAN_AREA,
     );
     expect(rooms.map((r) => r.segmentNames)).toEqual([["Kitchen"]]);
+  });
+});
+
+// A robot that is not ready, or a user who may not ask, still has the names HA
+// saved with the area mapping.
+describe("BridgeRegistry CLEAN_AREA saved segment names", () => {
+  async function namesWith(isAdmin: boolean, live: () => unknown) {
+    const client = {
+      isAdmin,
+      connection: {
+        sendMessagePromise: async (message: { type: string }) =>
+          message.type === "config/entity_registry/get"
+            ? {
+                options: {
+                  vacuum: {
+                    area_mapping: { kitchen: ["1"] },
+                    last_seen_segments: [{ id: "1", name: "Galley" }],
+                  },
+                },
+              }
+            : live(),
+      },
+    } as unknown as HomeAssistantClient;
+    const haRegistry = {
+      areas: new Map([["kitchen", "Kitchen"]]),
+      devices: {},
+      entities: {},
+      labels: [],
+      states: {},
+    } as unknown as HomeAssistantRegistry;
+    const dataProvider = {
+      featureFlags: {},
+      filter: { include: [], exclude: [], includeMode: "any" },
+    } as unknown as BridgeDataProvider;
+    const rooms = await new BridgeRegistry(
+      haRegistry,
+      dataProvider,
+      client,
+    ).resolveCleanAreaRooms("vacuum.robo", VacuumDeviceFeature.CLEAN_AREA);
+    return rooms.map((r) => r.segmentNames);
+  }
+
+  it("uses them when the robot cannot be asked", async () => {
+    const refuse = () => {
+      throw new Error("not ready");
+    };
+    expect(await namesWith(true, refuse)).toEqual([["Galley"]]);
+    expect(await namesWith(false, refuse)).toEqual([["Galley"]]);
+  });
+
+  it("prefers what the robot says now", async () => {
+    const live = () => ({ segments: [{ id: "1", name: "Pantry" }] });
+    expect(await namesWith(true, live)).toEqual([["Pantry"]]);
   });
 });
